@@ -12,6 +12,16 @@
   #gl3, #gl5 { image-rendering: pixelated; }
   #mdlabel { position: fixed; left: calc(var(--vx) + 12px); top: 10px; z-index: 4; font: 12px ui-monospace, Menlo, monospace; color: #fff;
              background: rgba(0,0,0,.62); padding: 4px 8px; opacity: 0; transition: opacity .35s; pointer-events: none; }
+  #eptoast { position: fixed; right: 18px; top: 18px; z-index: 6; display: flex; align-items: center; gap: 10px;
+             background: #fff8e7; color: #141824; border: 3px solid #141824; box-shadow: 5px 5px 0 rgba(0,0,0,.55);
+             padding: 8px 13px; font: bold 12px/1.3 ui-monospace, Menlo, monospace; pointer-events: none;
+             transform: translate(130%, -20%) scale(0.85); opacity: 0;
+             transition: transform .32s cubic-bezier(.2,1.3,.3,1), opacity .22s ease; }
+  #eptoast.show { transform: translate(0, 0) scale(1); opacity: 1; }
+  #eptoast.fly { transform: translate(-180px, 140px) scale(0.35) rotate(-14deg); opacity: 0; transition: transform .38s ease-in, opacity .32s ease-in; }
+  #eptoast .ep-ico { position: relative; font-size: 24px; line-height: 1; color: #1d4ed8; }
+  #eptoast .ep-dot { position: absolute; right: -4px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: #e63946; border: 1.5px solid #fff8e7; }
+  #eptoast .ep-sub { font-weight: normal; font-size: 11px; color: #475569; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body.ui canvas { cursor: default; }
 
   /* retro dialog */
@@ -85,6 +95,7 @@
 <canvas id="gl4"></canvas>
 <canvas id="gl5"></canvas>
 <div id="mdlabel"></div>
+<div id="eptoast"><span class="ep-ico">✉<i class="ep-dot"></i></span><div><div>INBOX — NIC VISUALIZER</div><div class="ep-sub" id="eptoastSub">New party guest!</div></div></div>
 
 <div id="ui">
   <div class="win">
@@ -893,7 +904,7 @@ function buildBoard() {
   el.appendChild(smap);
 
   // Email Party Scraper (mode 8)
-  if (window.vizApp && window.vizApp.partyState) {
+  {
     const sp = section('Email Party — subject "NIC VISUALIZER" (mode 8)', true);
     const info = document.createElement('div');
     info.id = 'bdPartyInfo'; info.className = 'bd-status'; info.textContent = EP.statusText || 'checking inbox…';
@@ -911,14 +922,15 @@ function buildBoard() {
     sp.appendChild(actions);
     const note = document.createElement('div');
     note.style.cssText = 'color:#889;font-size:11px;margin-top:5px;';
-    note.textContent = 'Also watches renderer/assets/party-inbox/ for dropped images.';
+    note.textContent = window.vizApp ? 'Also watches renderer/assets/party-inbox/ for dropped images.' : 'Server polls IMAP_USER / IMAP_PASS (or credentials saved above).';
     sp.appendChild(note);
     actions.querySelector('#epSave').onclick = async () => {
       const host = form.querySelector('#epHost').value.trim();
       const user = form.querySelector('#epUser').value.trim();
       const pass = form.querySelector('#epPass').value;
       EP.cfgHost = host; EP.cfgUser = user;
-      await window.vizApp.savePartyConfig({ host, user, pass });
+      if (window.vizApp && window.vizApp.savePartyConfig) await window.vizApp.savePartyConfig({ host, user, pass });
+      else await fetch('/api/party/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host, user, pass }) }).catch(() => {});
       form.querySelector('#epPass').value = '';
       pollPartyInbox(true);
     };
@@ -1181,7 +1193,8 @@ function drawSpectrum(dt, now) {
 // Never clears: the pumpkin and its paint drops build up a painting. C clears.
 const PAINT_BG = '#141414';
 const PAINT = ['#6f9a6a', '#8fbf7f', '#3a9fc0', '#f4efe6', '#e6879a', '#c79a4a', '#1c1c1c'];
-const PUMPKIN_SRC = 'assets/pumpkin.png';
+const ASSET_BASE = window.vizApp ? 'assets/' : '/static/visualizer/assets/';
+const PUMPKIN_SRC = ASSET_BASE + 'pumpkin.png';
 const PK = { img: null, x: -1, y: -1, dir: Math.random() * 6.28, ang: 0, angVel: 0, spin: 1, sc: 0, pop: 0, drops: [] };
 (() => { const im = new Image(); im.onload = () => { PK.img = im; }; im.src = PUMPKIN_SRC; })();
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -1613,8 +1626,8 @@ async function initHeadbang() {
 
   // ---- the pumpkin guy + kick-only dog + vocal-only fly ----
   const [catTex, faceTex] = await Promise.all([
-    loadOptionalTex(T, ['assets/06CF7A07-14F0-45A6-B3AD-BC9FE6DC43D6_1_105_c.jpeg', 'assets/cat-face.jpg', 'assets/cat-face.png']),
-    loadOptionalTex(T, ['assets/42FFDEF1-1DE6-40CE-9B6F-D162E50AD58A_1_105_c.jpeg', 'assets/fly-face.jpg', 'assets/fly-face.png']),
+    loadOptionalTex(T, [ASSET_BASE + '06CF7A07-14F0-45A6-B3AD-BC9FE6DC43D6_1_105_c.jpeg', ASSET_BASE + 'cat-face.jpg', ASSET_BASE + 'cat-face.png']),
+    loadOptionalTex(T, [ASSET_BASE + '42FFDEF1-1DE6-40CE-9B6F-D162E50AD58A_1_105_c.jpeg', ASSET_BASE + 'fly-face.jpg', ASSET_BASE + 'fly-face.png']),
   ]);
   HB.guy = buildGuy(T, (await loadThree()).tex);
   scene.add(HB.guy.root);
@@ -2029,14 +2042,14 @@ async function loadFaceTextures(T) {
   const loader = new T.TextureLoader();
   const userPaths = window.vizApp && window.vizApp.listFaces ? window.vizApp.listFaces() : [];
   const staticFaces = [
-    'assets/faces/60080F15-2B95-4F37-9969-1F085CFAB78A_1_105_c.jpeg',
-    'assets/faces/IMG_0179.png',
-    'assets/faces/IMG_6570.png',
-    'assets/42FFDEF1-1DE6-40CE-9B6F-D162E50AD58A_1_105_c.jpeg',
-    'assets/06CF7A07-14F0-45A6-B3AD-BC9FE6DC43D6_1_105_c.jpeg',
+    ASSET_BASE + 'faces/60080F15-2B95-4F37-9969-1F085CFAB78A_1_105_c.jpeg',
+    ASSET_BASE + 'faces/IMG_0179.png',
+    ASSET_BASE + 'faces/IMG_6570.png',
+    ASSET_BASE + '42FFDEF1-1DE6-40CE-9B6F-D162E50AD58A_1_105_c.jpeg',
+    ASSET_BASE + '06CF7A07-14F0-45A6-B3AD-BC9FE6DC43D6_1_105_c.jpeg',
   ];
   const basePaths = userPaths.length ? userPaths : staticFaces;
-  const paths = [...new Set([...basePaths, 'assets/pumpkin.png'])];
+  const paths = [...new Set([...basePaths, ASSET_BASE + 'pumpkin.png'])];
   const items = [];
   for (const p of paths) {
     try {
@@ -2628,10 +2641,16 @@ const EP = {
 };
 
 async function pollPartyInbox(force = false) {
-  if (!window.vizApp || !window.vizApp.partyState || EP.polling) return;
+  if (EP.polling) return;
   EP.polling = true;
   try {
-    const st = await window.vizApp.partyState();
+    let st = null;
+    if (window.vizApp && window.vizApp.partyState) st = await window.vizApp.partyState();
+    else {
+      const r = await fetch('/api/party');
+      if (r.ok) st = await r.json();
+    }
+    if (!st) return;
     if (st.host) EP.cfgHost = st.host;
     if (st.user) EP.cfgUser = st.user;
     const total = (st.members || []).length;
@@ -2655,6 +2674,17 @@ async function pollPartyInbox(force = false) {
   finally { EP.polling = false; }
 }
 
+function setPartyToast(state, senderText) {
+  const el = document.getElementById('eptoast');
+  if (!el) return;
+  if (senderText !== undefined) {
+    const sub = document.getElementById('eptoastSub');
+    if (sub) sub.textContent = senderText || 'New party guest arrived!';
+  }
+  el.classList.toggle('show', state === 'show');
+  el.classList.toggle('fly', state === 'fly');
+}
+
 async function deleteLastPartyMii() {
   if (EP.spawnQueue.length > 0) {
     const popped = EP.spawnQueue.pop();
@@ -2665,10 +2695,14 @@ async function deleteLastPartyMii() {
     if (EP.spawning && EP.spawning.mii === last) {
       EP.spawning = null;
       if (EP.spawnBeam) EP.spawnBeam.material.opacity = 0;
+      if (EP.spot) EP.spot.intensity = 0;
+      if (EP.envelope) EP.envelope.visible = false;
+      setPartyToast('hide');
     }
     if (last.partyId) EP.knownIds.delete(last.partyId);
   }
   if (window.vizApp && window.vizApp.popPartyMember) await window.vizApp.popPartyMember();
+  else await fetch('/api/party/pop', { method: 'POST' }).catch(() => {});
   pollPartyInbox(true);
 }
 
@@ -2676,10 +2710,14 @@ async function wipePartyArena() {
   EP.spawnQueue.length = 0;
   EP.spawning = null;
   if (EP.spawnBeam) EP.spawnBeam.material.opacity = 0;
+  if (EP.spot) EP.spot.intensity = 0;
+  if (EP.envelope) EP.envelope.visible = false;
+  setPartyToast('hide');
   for (const g of EP.guys) { if (EP.scene && g.root) EP.scene.remove(g.root); }
   EP.guys.length = 0;
   EP.knownIds.clear();
   if (window.vizApp && window.vizApp.wipeParty) await window.vizApp.wipeParty();
+  else await fetch('/api/party/wipe', { method: 'POST' }).catch(() => {});
   pollPartyInbox(true);
 }
 
@@ -2729,7 +2767,7 @@ async function initParty() {
   const floor = new T.Mesh(new T.PlaneGeometry(64, 64), new T.MeshLambertMaterial({ map: floorTex }));
   floor.rotation.x = -Math.PI / 2; scene.add(floor);
 
-  // Center spawn podium + glowing vertical celebration beam + 3D confetti pool
+  // Center spawn podium + 3D flying mail envelope + glowing celebration beam + confetti pool
   const lam = (c) => new T.MeshLambertMaterial({ color: c });
   const podium = new T.Mesh(new T.CylinderGeometry(1.7, 2.0, 0.35, 8), lam(0xffbe0b));
   podium.position.set(0, 0.175, 0); scene.add(podium); EP.podium = podium;
@@ -2737,6 +2775,43 @@ async function initParty() {
   const beamMat = new T.MeshBasicMaterial({ color: 0x66ffff, transparent: true, opacity: 0, blending: T.AdditiveBlending, side: T.DoubleSide, depthWrite: false });
   const spawnBeam = new T.Mesh(beamGeo, beamMat);
   spawnBeam.position.set(0, 7, 0); scene.add(spawnBeam); EP.spawnBeam = spawnBeam;
+
+  // 3D PS2 Airmail Envelope with hinged top flap & red wax seal
+  const ec = document.createElement('canvas'); ec.width = 128; ec.height = 84;
+  const ex = ec.getContext('2d');
+  ex.fillStyle = '#fff8e7'; ex.fillRect(0, 0, 128, 84);
+  for (let s = 0; s < 128; s += 16) {
+    ex.fillStyle = (s / 16) % 2 === 0 ? '#e63946' : '#1d4ed8';
+    ex.fillRect(s, 0, 10, 5); ex.fillRect(s, 79, 10, 5);
+  }
+  ex.strokeStyle = '#cbbba0'; ex.lineWidth = 3;
+  ex.beginPath(); ex.moveTo(2, 82); ex.lineTo(64, 38); ex.lineTo(126, 82); ex.stroke();
+  ex.fillStyle = '#1d4ed8'; ex.fillRect(98, 12, 18, 22);
+  ex.fillStyle = '#fff8e7'; ex.fillRect(101, 15, 12, 16);
+  const envTex = new T.CanvasTexture(ec);
+  envTex.colorSpace = T.SRGBColorSpace; envTex.magFilter = T.NearestFilter;
+  const envFaceMat = new T.MeshLambertMaterial({ map: envTex });
+  const envCreamMat = lam(0xfdf3dc);
+  const envSlotMat = lam(0x1f2438);
+  const envGrp = new T.Group();
+  const envBody = new T.Mesh(new T.BoxGeometry(1.62, 1.06, 0.26),
+    [envCreamMat, envCreamMat, envSlotMat, envCreamMat, envFaceMat, envFaceMat]);
+  envGrp.add(envBody);
+  const flapShape = new T.Shape();
+  flapShape.moveTo(-0.81, 0); flapShape.lineTo(0.81, 0); flapShape.lineTo(0, 0.64); flapShape.closePath();
+  const flapGeo = new T.ExtrudeGeometry(flapShape, { depth: 0.025, bevelEnabled: false });
+  const envFlap = new T.Group();
+  envFlap.position.set(0, 0.53, 0.13);
+  envFlap.add(new T.Mesh(flapGeo, envCreamMat));
+  const seal = new T.Mesh(new T.CylinderGeometry(0.14, 0.14, 0.045, 10), lam(0xd90429));
+  seal.rotation.x = Math.PI / 2;
+  seal.position.set(0, 0.50, -0.01);
+  envFlap.add(seal);
+  envFlap.rotation.x = 3.05; // folded shut across the front face
+  envGrp.add(envFlap);
+  envGrp.visible = false;
+  scene.add(envGrp);
+  EP.envelope = envGrp; EP.envFlap = envFlap;
 
   const confCols = [0xff006e, 0xffbe0b, 0x00f5ff, 0x38b000, 0x8338ec, 0xfb5607];
   EP.confetti = [];
@@ -2806,19 +2881,20 @@ async function initParty() {
 function triggerPartySpawn(item) {
   const m = buildBlockyMii(EP.T, { tex: item.tex, isPumpkin: item.isPumpkin }, EP.seqIdx++);
   m.partyId = item.id;
-  m.x = 0; m.z = 0; m.y = 0.35; m.vy = 7.5; m.yaw = 0; m.camYaw = 0;
-  m.state = 'celebrate'; m.timer = 3.8;
+  m.x = 0; m.z = 0; m.y = 0.85; m.vy = 0; m.yaw = 0; m.camYaw = 0;
+  m.state = 'celebrate'; m.timer = 5.6;
+  m.root.visible = false; // tucked inside the envelope until it lands & opens!
   EP.scene.add(m.root);
   EP.guys.push(m);
-  EP.spawning = { mii: m, t: 0, dur: 3.8 };
-  // Launch confetti burst around the center podium
-  for (const cf of EP.confetti) {
-    const a = rand(0, Math.PI * 2), sp = rand(1.8, 6.2);
-    cf.x = Math.cos(a) * 0.5; cf.z = Math.sin(a) * 0.5; cf.y = 0.6;
-    cf.vx = Math.cos(a) * sp; cf.vz = Math.sin(a) * sp; cf.vy = rand(6.5, 13.5);
-    cf.life = rand(2.2, 3.6);
-    cf.mesh.visible = true;
+  const senderLabel = item.from ? `From: ${item.from}` : 'New party guest arrived!';
+  if (MODE === 'party') setPartyToast('show', senderLabel);
+  if (EP.envelope) {
+    EP.envelope.visible = false;
+    EP.envelope.position.set(7.5, 6.8, 6.5);
+    EP.envelope.scale.setScalar(0.01);
+    EP.envFlap.rotation.x = 3.05;
   }
+  EP.spawning = { mii: m, t: 0, dur: 5.6, burstDone: false, toastState: 'show', envX: 7.5, envY: 6.8, envZ: 6.5 };
 }
 
 function drawParty(dt, now) {
@@ -2887,18 +2963,76 @@ function drawParty(dt, now) {
     if (cf.life <= 0) cf.mesh.visible = false;
   }
   if (EP.spawning) {
-    EP.spawning.t += dt;
-    const u = EP.spawning.t / EP.spawning.dur;
+    const sp = EP.spawning;
+    sp.t += dt;
+    const u = clamp01(sp.t / sp.dur);
+
+    // 1) Corner toast pops up (u 0..0.16), then launches into the 3D flying envelope (u >= 0.16)
+    if (u >= 0.16 && sp.toastState === 'show') {
+      sp.toastState = 'fly';
+      if (MODE === 'party') setPartyToast('fly');
+    } else if (u >= 0.28 && sp.toastState === 'fly') {
+      sp.toastState = 'hide';
+      setPartyToast('hide');
+    }
+
+    // 2) 3D Envelope flies from upper-right corner (7.5, 6.8, 6.5) to center podium (0, 0.88, 0), then opens flap
+    if (EP.envelope) {
+      if (u >= 0.13 && u < 0.88) {
+        EP.envelope.visible = true;
+        const flight = smooth01(0.13, 0.45, u);
+        const arc = Math.sin(flight * Math.PI) * 1.65;
+        sp.envX = 7.5 * (1 - flight);
+        sp.envY = 6.8 * (1 - flight) + 0.88 * flight + arc;
+        sp.envZ = 6.5 * (1 - flight);
+        EP.envelope.position.set(sp.envX, sp.envY, sp.envZ);
+        const grow = smooth01(0.13, 0.22, u);
+        const shrink = 1 - smooth01(0.68, 0.86, u);
+        const squash = (u > 0.43 && u < 0.52) ? 0.14 * Math.sin(((u - 0.43) / 0.09) * Math.PI) : 0;
+        const baseSc = grow * shrink;
+        EP.envelope.scale.set(baseSc * (1 + squash), baseSc * (1 - squash), baseSc * (1 + squash));
+        const glideTilt = 1 - flight;
+        EP.envelope.rotation.set(
+          0.28 * glideTilt * Math.cos(u * 22),
+          (1 - flight) * 0.65 + Math.sin(flight * Math.PI) * 0.35,
+          -0.42 * glideTilt + Math.sin(u * 26) * 0.12 * glideTilt
+        );
+        const openT = smooth01(0.44, 0.52, u);
+        EP.envFlap.rotation.x = 3.05 * (1 - openT) + (-0.45) * openT;
+      } else {
+        EP.envelope.visible = false;
+      }
+    }
+
+    // 3) At u >= 0.50: Mii pops out of the open envelope with celebration beam & confetti!
+    if (u >= 0.50 && !sp.burstDone) {
+      sp.burstDone = true;
+      sp.mii.root.visible = true;
+      sp.mii.y = 0.88;
+      sp.mii.vy = 8.6;
+      for (const cf of EP.confetti) {
+        const a = rand(0, Math.PI * 2), cSpd = rand(2.0, 6.6);
+        cf.x = Math.cos(a) * 0.35; cf.z = Math.sin(a) * 0.35; cf.y = 1.25;
+        cf.vx = Math.cos(a) * cSpd; cf.vz = Math.sin(a) * cSpd; cf.vy = rand(7.0, 14.0);
+        cf.life = rand(2.2, 3.5);
+        cf.mesh.visible = true;
+      }
+    }
+
+    const beamOn = smooth01(0.45, 0.52, u) * (1 - smooth01(0.76, 1.0, u));
     EP.spawnBeam.material.color.setHSL((now * 1.5) % 1, 1, 0.62);
-    EP.spawnBeam.material.opacity = (1 - smooth01(0.65, 1.0, u)) * 0.55;
-    EP.spot.intensity = (1 - smooth01(0.75, 1.0, u)) * 3.5;
-    if (EP.spawning.t >= EP.spawning.dur) {
-      const sm = EP.spawning.mii;
-      // Hop off podium and join the party!
+    EP.spawnBeam.material.opacity = beamOn * 0.55;
+    EP.spot.intensity = beamOn * 3.6;
+
+    if (sp.t >= sp.dur) {
+      const sm = sp.mii;
+      sm.root.visible = true;
       const outAng = rand(0, Math.PI * 2);
       sm.tx = Math.cos(outAng) * rand(3.5, 9.5);
       sm.tz = Math.sin(outAng) * rand(3.5, 8.5);
       sm.state = 'sprint'; sm.timer = 2.4; sm.vy = 5.5;
+      if (EP.envelope) EP.envelope.visible = false;
+      setPartyToast('hide');
       EP.spawning = null;
       EP.spawnBeam.material.opacity = 0;
       EP.spot.intensity = 0;
@@ -2943,21 +3077,26 @@ function drawParty(dt, now) {
   for (let i = 0; i < EP.guys.length; i++) {
     const m = EP.guys[i];
     if (EP.spawning && EP.spawning.mii === m) {
-      // Hero center-podium celebration pose!
-      const u = EP.spawning.t / EP.spawning.dur;
-      const popIn = smooth01(0.0, 0.22, u);
-      m.vy -= 20 * dt;
+      const u = clamp01(EP.spawning.t / EP.spawning.dur);
+      if (u < 0.50) {
+        m.root.visible = false;
+        continue;
+      }
+      m.root.visible = true;
+      const popIn = smooth01(0.50, 0.62, u);
+      m.vy -= 22 * dt;
       m.y += m.vy * dt;
-      if (m.y < 0.35) { m.y = 0.35; m.vy = u < 0.72 ? 5.2 : 0; }
-      // Twirl once at spawn, then face the close-up camera (+Z) doing double-arm victory pumps!
-      m.yaw = (1 - smooth01(0.0, 0.38, u)) * Math.PI * 2 + Math.sin(now * 5) * 0.18;
+      const floorY = u < 0.74 ? 0.52 : 0.35;
+      if (m.y < floorY) { m.y = floorY; m.vy = u < 0.84 ? 4.8 : 0; }
+      // Twirl out of the open envelope, then face the close-up camera (+Z) pumping both arms!
+      m.yaw = (1 - smooth01(0.50, 0.72, u)) * Math.PI * 2 + Math.sin(now * 5) * 0.18;
       m.camYaw = 0;
       m.torso.rotation.set(-0.12 * Math.sin(now * 10), 0, Math.sin(now * 8) * 0.18);
       m.head.rotation.set(Math.sin(now * 10) * 0.18, Math.sin(now * 6) * 0.22, 0);
       m.legs[0].rotation.x = Math.sin(now * 12) * 0.45;
       m.legs[1].rotation.x = -Math.sin(now * 12) * 0.45;
       m.arms.forEach(a => a.sh.rotation.set(-2.55 + Math.sin(now * 14 + a.s) * 0.45, 0, 0.42 * a.s));
-      const sc = m.baseScale * popIn;
+      const sc = m.baseScale * (0.25 + 0.75 * popIn);
       m.root.scale.set(sc * m.chonk, sc, sc * m.chonk);
       m.root.position.set(0, m.y, 0);
       m.root.rotation.y = m.yaw;
@@ -3090,13 +3229,29 @@ function drawParty(dt, now) {
   let camSmooth = 0.35;
 
   if (EP.spawning) {
-    const sm = EP.spawning.mii;
-    const u = EP.spawning.t / EP.spawning.dur;
-    const sway = Math.sin(u * Math.PI * 2) * 0.45;
-    tX = sway; tZ = 2.35 + 0.35 * (1 - smooth01(0.0, 0.35, u));
-    tY = sm.y + 1.18 * sm.baseScale;
-    lX = 0; lY = sm.y + 1.05 * sm.baseScale; lZ = 0;
-    camSmooth = 0.14;
+    const sp = EP.spawning, sm = sp.mii;
+    const u = clamp01(sp.t / sp.dur);
+    if (u < 0.13) {
+      // Glance up-right toward the corner inbox notification before the envelope launches
+      lX = 3.2; lY = 4.2; lZ = 2.5;
+      camSmooth = 0.22;
+    } else if (u < 0.50) {
+      // Follow the flying 3D envelope all the way from the upper-right down to the center podium!
+      const followT = smooth01(0.13, 0.46, u);
+      tX = sp.envX * 0.55 + Math.sin(u * 8) * 0.25;
+      tY = sp.envY + 1.35 * (1 - followT) + 0.85 * followT;
+      tZ = sp.envZ + 4.2 * (1 - followT) + 3.05 * followT;
+      lX = sp.envX; lY = sp.envY + 0.15; lZ = sp.envZ;
+      camSmooth = 0.11;
+    } else {
+      // Close-up hero shot as the little guy pops out of the envelope & celebrates!
+      const postU = (u - 0.50) / 0.50;
+      const sway = Math.sin(postU * Math.PI * 2) * 0.42;
+      tX = sway; tZ = 2.45 + 0.45 * (1 - smooth01(0.50, 0.68, u));
+      tY = sm.y + 1.18 * sm.baseScale;
+      lX = 0; lY = sm.y + 1.05 * sm.baseScale; lZ = 0;
+      camSmooth = 0.12;
+    }
   } else if (EP.camMode === 'follow' && EP.guys[EP.followIdx]) {
     const fg = EP.guys[EP.followIdx];
     EP.followElapsed += dt;
@@ -3886,6 +4041,7 @@ function setMode(m) {
   glc3.style.display = m === 'findmii' && FM.ready ? 'block' : 'none';
   glc4.style.display = m === 'plane' && PL.ready ? 'block' : 'none';
   glc5.style.display = m === 'party' && EP.ready ? 'block' : 'none';
+  if (m !== 'party') setPartyToast('hide');
   if (MD_MODES.includes(m) || m === 'plane') {
     if (MD.pinTitle) { updateMdLabelText(); mdLabel.style.opacity = 1; }
     else if (m === 'plane') mdLabel.style.opacity = 0;

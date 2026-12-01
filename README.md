@@ -1,10 +1,8 @@
 # Pumpkin Visualizer
 
-A live-audio music visualizer that runs as a desktop app (Electron). It listens to an audio input,
-such as BlackHole carrying your Mac's output or the output of rekordbox or Serato. It finds the beat and tempo and
-drives six visualizers, including MilkDrop presets and a 3D head-banging pumpkin guy.
+A live-audio music visualizer that runs locally as a macOS Electron desktop app (and can also be served on the web at `/visualizer`). It listens to a live audio input—such as **BlackHole 2ch** carrying your Mac's system audio, rekordbox, or Serato—tracks beats, tempo, relative song energy, breakdowns, drops, drones, and vocals in real time, and drives 9 visualizers (`1`–`9`).
 
-Everything runs locally. The 3D and MilkDrop libraries are bundled in `renderer/vendor/`, so it works offline.
+Everything runs offline in the desktop app (`three.js` and `butterchurn` are bundled in `renderer/vendor/`).
 
 ## Run it
 
@@ -15,51 +13,61 @@ npm install
 npm start
 ```
 
-The first launch asks for microphone access. Allow it: that's how the app reads the audio input.
+Allow microphone access on first launch so the app can read your audio input device.
 
 ## Getting your music into it
 
 1. Install BlackHole 2ch (`brew install blackhole-2ch`).
-2. In **Audio MIDI Setup**, create a **Multi-Output Device** with your speakers or DJ controller (primary) and BlackHole (drift correction on).
+2. In **Audio MIDI Setup**, create a **Multi-Output Device** with your speakers or DJ controller (primary) and BlackHole 2ch (drift correction on).
 3. Set that Multi-Output Device as your Mac's sound output.
-4. In the app, click **Scan devices**, pick **BlackHole 2ch**, then click **Start**.
+4. In the app, click **Scan devices**, pick **BlackHole 2ch**, then click **Start** (or click **Demo beat** to test with a built-in synth/vocal/drop loop).
 
-## Keys
+## Visualizers (`1`–`9`)
 
-| Key | |
+| Key | Visualizer | Description |
+|---|---|---|
+| `1` | **Beat calibration** | Beat flash dot, live BPM & lock/hold status, onset-vs-threshold scrolling trace, and 6-band live spectrum meters. |
+| `2` | **Spectrum analyzer** | Oscilloscope waveform, 96-bar log-frequency spectrum with peak holds, and band level meters. |
+| `3` | **Pumpkin painter** | Persistent canvas where a spinning/bouncing pumpkin stamps and splatters paint on beats and drops (`C` clears). |
+| `4` | **Pumpkin head-banger (3D)** | Bright vaporwave + chrome laser stage with the UCSB pumpkin guy (song-relative energy & fist-raising), kick-driven dog, vocal-driven fly (swapping sides with screen shake on drops), high-band crystals, and chrome UFO. |
+| `5` | **MilkDrop presets** | Butterchurn WebGL MilkDrop 2 presets with beat-synced transitions and hard cuts on drops. |
+| `6` | **MilkDrop + floating guy** | MilkDrop presets in the background with the 3D pumpkin head-banger tumbling and glowing in front. |
+| `7` | **PS2 Crowd (Find the Mii)** | Pixelated PS2-style Mii Plaza with a color-changing checkered tile floor, 22 blocky trees, a Chomper monster that storms in to chase Miis, 360° camera orbit + Mii face follow-cam, and custom faces loaded from `renderer/assets/faces/`. |
+| `8` | **Email Party (`NIC VISUALIZER`)** | Starts empty and polls your email inbox for messages with subject **`NIC VISUALIZER`**. Each attached/inline image triggers a corner inbox notification, a 3D envelope flying to the center podium with the camera following it, and a new Mii popping out of the envelope with confetti to join the party. Persists across mode switches. |
+| `9` | **Boeing 777 + Titan (3D)** | 3rd-person Boeing 777 flying over procedurally generated low-poly hills textured live by the 16th MilkDrop preset (`cope + martin - mother-of-pearl`), while a colossal Titan on the horizon periodically lunges in to swipe or bite at the plane. |
+
+## Custom Faces & Email Party Setup
+
+- **Mode 7 custom faces:** Drop `.png`, `.jpg`, `.jpeg`, `.webp`, or `.gif` face images into `renderer/assets/faces/`. Any `pumpkin` image automatically gets a round ribbed pumpkin head; other faces map onto blocky PS2 heads with pixelated ears and hair.
+- **Mode 8 Email Party (`NIC VISUALIZER`):**
+  1. Press **`B`** to open the Control Board → **Email Party — subject "NIC VISUALIZER" (mode 8)**.
+  2. Enter your **IMAP Host** (e.g. `imap.gmail.com`), **Email**, and **App Password** (for Gmail, a 16-character Google App Password), then click **Save & Poll Email** (or set `IMAP_HOST`, `IMAP_USER`, `IMAP_PASS` environment variables).
+  3. Have guests email photos with **`NIC VISUALIZER`** in the subject line—each image spawns one character out of an envelope at the center of the arena. You can also drop images directly into `renderer/assets/party-inbox/` to spawn guests locally.
+
+## Keyboard Shortcuts
+
+| Key | Action |
 |---|---|
-| 1–6 | Visualizers: beat dot · spectrum · pumpkin painter · head-banger · MilkDrop · MilkDrop + floating guy |
-| B / T | Control board |
-| N / P | Next / previous MilkDrop preset |
-| ↑ / ↓ | Beat sensitivity |
-| F | Fullscreen |
-| H | Level HUD |
-| C | Clear the painter canvas |
-| Esc | Back to audio setup |
+| `1`–`9` | Switch visualizer (`1`–`9`) |
+| `B` / `T` | Open/close live Control Board |
+| `N` / `P` | Next / previous MilkDrop preset (modes `5` & `6`) |
+| `L` / `I` | Pin/hide MilkDrop preset title (`#<packIndex>/<total>  <name>`) |
+| `Space` | Zoom into & follow a random Mii around the plaza (modes `7` & `8`) |
+| `O` / `←` `→` | Return to / nudge 360° plaza camera orbit (modes `7` & `8`) |
+| `⌫` / `Delete` | Delete most recently added Mii (mode `8`) |
+| `X` | Wipe all Miis from the Email Party arena (mode `8`) |
+| `↑` / `↓` | Adjust global beat/audio sensitivity |
+| `F` | Toggle fullscreen |
+| `H` | Show/hide level & FPS HUD |
+| `C` | Clear Pumpkin Painter canvas (mode `3`) |
+| `Esc` | Return to Audio Setup dialog |
 
-## Control board
+## Control Board & Saved Settings
 
-Press **B**. The board opens on the left and the visualizer keeps running on the right, so you see each change live.
+Press **`B`** to tune the beat engine, the 6 spectrum bands (cutoffs, gain, attack/release, floor, curve, relative vs. absolute mode), the band-to-movement mapping matrix, per-mode settings, and the Mode 8 IMAP email credentials while watching the visualizer live.
 
-- **Beat engine:** the kick filter cutoff, kick threshold rules, gate, minimum kick gap, tempo range, how much
-  evidence it needs before switching tempo, phase pull, and the visual beat offset.
-- **Bands:** six editable frequency bands. Each band has a low and high cutoff, gain, attack, release, floor, curve, and a
-  relative or absolute mode, plus a live meter.
-- **Mapping:** a grid that sets how much each band drives each of the guy's movements: nod, bob, body bang, tilt,
-  sway, arms, energy, float speed, tumble, size pulse and glow.
-
-Settings save automatically to `settings.json` in the app's data folder
-(`~/Library/Application Support/pumpkin-visualizer/` on macOS). **Copy JSON** and **Paste JSON** move settings around.
-
-## How the beat tracking works
-
-- **Audio thread:** an AudioWorklet looks at every sample, in 10 ms frames. It finds kicks as sudden rises in the
-  low-passed low end, measured against an adaptive threshold.
-- **Tempo:** it autocorrelates the last 6 s of onset strength every 0.5 s (65–190 BPM). A new tempo only takes over
-  after several agreeing readings that also match the spacing of the kicks.
-- **Beat clock:** a steady clock runs at that tempo. Kicks that land near a clock beat nudge its phase. When the kick
-  drops out, as in a breakdown, it keeps ticking at the last tempo, so the BPM holds until a new one is found.
+Settings save automatically to `~/Library/Application Support/pumpkin-visualizer/` on macOS (`settings.json`, `party-imap.json`, and `party-state.json`).
 
 ## Licenses
 
-three.js and butterchurn (MIT) are bundled in `renderer/vendor/` with their license files.
+`three.js` and `butterchurn` (MIT) are bundled in `renderer/vendor/` with their license files.
