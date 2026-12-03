@@ -33,16 +33,16 @@ Allow microphone access on first launch so the app can read your audio input dev
 | `5` | **MilkDrop presets** | Butterchurn WebGL MilkDrop 2 presets with beat-synced transitions and hard cuts on drops. |
 | `6` | **MilkDrop + floating guy** | MilkDrop presets in the background with the 3D pumpkin head-banger tumbling and glowing in front. |
 | `7` | **PS2 Crowd (Find the Mii)** | Pixelated PS2-style Mii Plaza with a color-changing checkered tile floor, 22 blocky trees, a Chomper monster that storms in to chase Miis, 360° camera orbit + Mii face follow-cam, and custom faces loaded from `renderer/assets/faces/`. |
-| `8` | **Email Party (`NIC VISUALIZER`)** | Starts empty and polls your email inbox for messages with subject **`NIC VISUALIZER`**. Each attached/inline image triggers a corner inbox notification, a 3D envelope flying to the center podium with the camera following it, and a new Mii popping out of the envelope with confetti to join the party. Persists across mode switches. |
-| `9` | **Boeing 777 + Titan (3D)** | 3rd-person Boeing 777 flying over procedurally generated low-poly hills textured live by the 16th MilkDrop preset (`cope + martin - mother-of-pearl`), while a colossal Titan on the horizon periodically lunges in to swipe or bite at the plane. |
+| `8` | **Email Party (subject `.`)** | Starts empty and polls your email inbox for messages with exact subject **`.`** (body text/signatures allowed). Each attached or inline image triggers a corner inbox notification, a 3D envelope flying to the center podium with the camera following it, and a new Mii popping out of the envelope with confetti to join the party. Persists across mode switches. |
+| `9` | **Boeing 777 + Titan (3D)** | 3rd-person Boeing 777 flying over procedurally generated low-poly hills textured live by the 16th MilkDrop preset (`cope + martin - mother-of-pearl`), stalked by a flayed skull-faced Titan that creeps in during build-ups and unleashes a full-frame 3-hit berserk assault on drops. |
 
 ## Custom Faces & Email Party Setup
 
 - **Mode 7 custom faces:** Drop `.png`, `.jpg`, `.jpeg`, `.webp`, or `.gif` face images into `renderer/assets/faces/`. Any `pumpkin` image automatically gets a round ribbed pumpkin head; other faces map onto blocky PS2 heads with pixelated ears and hair.
-- **Mode 8 Email Party (`NIC VISUALIZER`):**
-  1. Press **`B`** to open the Control Board → **Email Party — subject "NIC VISUALIZER" (mode 8)**.
+- **Mode 8 Email Party (subject `.`):**
+  1. Press **`B`** to open the Control Board → **Email Party — subject "." (mode 8)** (or store credentials locally in gitignored `.party-imap.json`).
   2. Enter your **IMAP Host** (e.g. `imap.gmail.com`), **Email**, and **App Password** (for Gmail, a 16-character Google App Password), then click **Save & Poll Email** (or set `IMAP_HOST`, `IMAP_USER`, `IMAP_PASS` environment variables).
-  3. Have guests email photos with **`NIC VISUALIZER`** in the subject line—each image spawns one character out of an envelope at the center of the arena. You can also drop images directly into `renderer/assets/party-inbox/` to spawn guests locally.
+  3. Have guests email a photo with **`.`** as the subject (body text/signatures are fine)—each image spawns one character out of an envelope at the center of the arena. You can also drop images directly into `renderer/assets/party-inbox/` to spawn guests locally.
 
 ## Keyboard Shortcuts
 

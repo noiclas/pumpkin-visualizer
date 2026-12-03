@@ -95,7 +95,7 @@
 <canvas id="gl4"></canvas>
 <canvas id="gl5"></canvas>
 <div id="mdlabel"></div>
-<div id="eptoast"><span class="ep-ico">✉<i class="ep-dot"></i></span><div><div>INBOX — NIC VISUALIZER</div><div class="ep-sub" id="eptoastSub">New party guest!</div></div></div>
+<div id="eptoast"><span class="ep-ico">✉<i class="ep-dot"></i></span><div><div>NEW MAIL — PARTY INVITE</div><div class="ep-sub" id="eptoastSub">New party guest!</div></div></div>
 
 <div id="ui">
   <div class="win">
@@ -116,7 +116,7 @@
         <option value="milkdrop">5 — MilkDrop presets</option>
         <option value="mdguy">6 — MilkDrop + floating head-banger</option>
         <option value="findmii">7 — PS2 Crowd (Find the Mii)</option>
-        <option value="party">8 — Email Party (NIC VISUALIZER)</option>
+        <option value="party">8 — Email Party (subject ".")</option>
         <option value="plane">9 — Boeing 777 + Titan (3D)</option>
       </select>
       <div class="keys">1  beat dot      2  spectrum       3  pumpkin
@@ -905,35 +905,39 @@ function buildBoard() {
 
   // Email Party Scraper (mode 8)
   {
-    const sp = section('Email Party — subject "NIC VISUALIZER" (mode 8)', true);
+    const sp = section('Email Party — subject "." (mode 8)', true);
     const info = document.createElement('div');
     info.id = 'bdPartyInfo'; info.className = 'bd-status'; info.textContent = EP.statusText || 'checking inbox…';
     sp.appendChild(info);
-    const form = document.createElement('div');
-    form.style.cssText = 'display:grid;grid-template-columns:95px 1fr;gap:5px 8px;align-items:center;margin:6px 0;';
-    form.innerHTML = `
-      <span class="bd-l">IMAP Host</span><input id="epHost" class="bd-name" style="width:100%;box-sizing:border-box" placeholder="imap.gmail.com" value="${EP.cfgHost || 'imap.gmail.com'}">
-      <span class="bd-l">Email</span><input id="epUser" class="bd-name" style="width:100%;box-sizing:border-box" placeholder="you@gmail.com" value="${EP.cfgUser || ''}">
-      <span class="bd-l">App Pass</span><input id="epPass" type="password" class="bd-name" style="width:100%;box-sizing:border-box" placeholder="16-char Gmail App Password">`;
-    sp.appendChild(form);
     const actions = document.createElement('div');
     actions.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;';
-    actions.innerHTML = `<button id="epSave">Save & Poll Email</button><button id="epPop">Delete Last (⌫)</button><button id="epWipe" style="background:#3a2226;border-color:#6a3a40">Wipe Arena (X)</button>`;
-    sp.appendChild(actions);
+    if (window.vizApp) {
+      const form = document.createElement('div');
+      form.style.cssText = 'display:grid;grid-template-columns:95px 1fr;gap:5px 8px;align-items:center;margin:6px 0;';
+      form.innerHTML = `
+        <span class="bd-l">IMAP Host</span><input id="epHost" class="bd-name" style="width:100%;box-sizing:border-box" placeholder="imap.gmail.com" value="${EP.cfgHost || 'imap.gmail.com'}">
+        <span class="bd-l">Email</span><input id="epUser" class="bd-name" style="width:100%;box-sizing:border-box" placeholder="you@gmail.com" value="${EP.cfgUser || ''}">
+        <span class="bd-l">App Pass</span><input id="epPass" type="password" class="bd-name" style="width:100%;box-sizing:border-box" placeholder="16-char Gmail App Password">`;
+      sp.appendChild(form);
+      actions.innerHTML = `<button id="epSave">Save & Poll Email</button><button id="epPop">Delete Last (⌫)</button><button id="epWipe" style="background:#3a2226;border-color:#6a3a40">Wipe Arena (X)</button>`;
+      sp.appendChild(actions);
+      actions.querySelector('#epSave').onclick = async () => {
+        const host = form.querySelector('#epHost').value.trim();
+        const user = form.querySelector('#epUser').value.trim();
+        const pass = form.querySelector('#epPass').value;
+        EP.cfgHost = host; EP.cfgUser = user;
+        if (window.vizApp && window.vizApp.savePartyConfig) await window.vizApp.savePartyConfig({ host, user, pass });
+        form.querySelector('#epPass').value = '';
+        pollPartyInbox(true);
+      };
+    } else {
+      actions.innerHTML = `<button id="epPop">Delete Last (⌫)</button><button id="epWipe" style="background:#3a2226;border-color:#6a3a40">Wipe Arena (X)</button>`;
+      sp.appendChild(actions);
+    }
     const note = document.createElement('div');
     note.style.cssText = 'color:#889;font-size:11px;margin-top:5px;';
-    note.textContent = window.vizApp ? 'Also watches renderer/assets/party-inbox/ for dropped images.' : 'Server polls IMAP_USER / IMAP_PASS (or credentials saved above).';
+    note.textContent = window.vizApp ? 'Credentials stay local (never committed). Also watches renderer/assets/party-inbox/.' : 'Email polling is configured server-side via IMAP_USER / IMAP_PASS.';
     sp.appendChild(note);
-    actions.querySelector('#epSave').onclick = async () => {
-      const host = form.querySelector('#epHost').value.trim();
-      const user = form.querySelector('#epUser').value.trim();
-      const pass = form.querySelector('#epPass').value;
-      EP.cfgHost = host; EP.cfgUser = user;
-      if (window.vizApp && window.vizApp.savePartyConfig) await window.vizApp.savePartyConfig({ host, user, pass });
-      else await fetch('/api/party/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host, user, pass }) }).catch(() => {});
-      form.querySelector('#epPass').value = '';
-      pollPartyInbox(true);
-    };
     actions.querySelector('#epPop').onclick = () => deleteLastPartyMii();
     actions.querySelector('#epWipe').onclick = () => { if (confirm('Wipe all characters from Visualizer 8?')) wipePartyArena(); };
     el.appendChild(sp);
@@ -2191,17 +2195,21 @@ function buildBlockyMii(T, faceItem, idx) {
     }
   }
 
-  // Occasional goofy PS2 accessories
+  // Occasional goofy PS2 accessories + exact head top height above m.head (at y = 1.24 unscaled)
+  let headTopLocal = faceItem.isPumpkin ? 0.70 : 0.58;
   const acc = idx % 7;
   if (acc === 0) {
     const hat = new T.Mesh(new T.ConeGeometry(0.24, 0.42, 6), lam(0xffbe0b));
     hat.position.set(0, 0.72, 0); head.add(hat);
+    headTopLocal = 0.95;
   } else if (acc === 2) {
     const crown = new T.Mesh(new T.CylinderGeometry(0.22, 0.18, 0.16, 5), lam(0xffd700));
     crown.position.set(0, 0.60, 0); head.add(crown);
+    headTopLocal = Math.max(headTopLocal, 0.72);
   } else if (acc === 4) {
     const halo = new T.Mesh(new T.TorusGeometry(0.24, 0.04, 5, 10), lam(0x00ffff, { emissive: 0x0088aa }));
     halo.rotation.x = Math.PI / 2; halo.position.set(0, 0.74, 0); head.add(halo);
+    headTopLocal = Math.max(headTopLocal, 0.80);
   }
 
   const baseScale = rand(0.80, 1.22);
@@ -2210,12 +2218,71 @@ function buildBlockyMii(T, faceItem, idx) {
 
   const states = ['walk', 'idle', 'dance', 'spin', 'jump', 'tpose', 'sprint', 'flop', 'moonwalk'];
   return {
-    root, body, torso, head, legs, arms, baseScale, chonk,
+    root, body, torso, head, legs, arms, baseScale, chonk, headTopLocal,
     x: rand(-10, 10), z: rand(-9, 9), y: 0, vy: 0, yaw: rand(0, Math.PI * 2),
     tx: rand(-10, 10), tz: rand(-9, 9),
     state: states[idx % states.length], timer: rand(0.6, 3.5), phase: rand(0, 6.28),
     spinDir: Math.random() < 0.5 ? 1 : -1, flopAng: 0, giant: 1,
   };
+}
+
+// Computes full-head close-up target (chin to crown/stem/hat) so zooming into a Mii never cuts off the upper face
+function miiHeadFrameTarget(m, viewAng, pullBack, kick, fovDeg, aspect) {
+  const sc = m.baseScale * (m.giant || 1);
+  const hSq = m.head ? m.head.scale.y : 1;
+  const chinY = m.y + 1.20 * sc;
+  const crownY = m.y + (1.24 + (m.headTopLocal || 0.60) * hSq) * sc;
+  const midHeadY = 0.5 * (chinY + crownY);
+  const headHgt = crownY - chinY;
+  const headHalfW = 0.36 * sc * m.chonk;
+  const frontR = 0.30 * sc * m.chonk;
+  const tanV = Math.tan((fovDeg * 0.5) * Math.PI / 180);
+  const tanH = tanV * Math.max(0.5, aspect || 1.5);
+  const minFrontD = Math.max((headHgt * 0.5) / (tanV * 0.52), headHalfW / (tanH * 0.56));
+  const closeDist = Math.max(2.25 * sc, frontR + minFrontD + 0.14 * sc * (1 - kick));
+  const dist = closeDist + 1.85 * sc * pullBack;
+  return {
+    tX: m.x + Math.sin(viewAng) * dist,
+    tZ: m.z + Math.cos(viewAng) * dist,
+    tY: midHeadY + 0.04 * sc + 0.88 * sc * pullBack,
+    lX: m.x,
+    lY: midHeadY * (1 - pullBack) + (m.y + 1.12 * sc) * pullBack,
+    lZ: m.z,
+  };
+}
+
+// Post-smoothing frustum guardrail: prevents sprinting/jumping Miis or vocal head-stretch from clipping out of frame
+function keepMiiHeadInFrame(st, m, fovDeg, aspect, rollRad = 0) {
+  const sc = m.baseScale * (m.giant || 1);
+  const hSq = m.head ? m.head.scale.y : 1;
+  const chinY = m.y + 1.18 * sc;
+  const crownY = m.y + (1.24 + (m.headTopLocal || 0.60) * hSq) * sc;
+  const headHalfW = 0.36 * sc * m.chonk;
+  const frontR = 0.30 * sc * m.chonk;
+  const tanV = Math.tan((fovDeg * 0.5) * Math.PI / 180);
+  const tanH = tanV * Math.max(0.5, aspect || 1.5);
+  const cosR = Math.max(0.75, Math.cos(Math.abs(rollRad)));
+  const safeV = 0.76 * cosR, safeH = 0.76 * cosR;
+  const minHorizD = frontR + Math.max(((crownY - chinY) * 0.5) / (tanV * safeV), headHalfW / (tanH * safeH));
+  let dx = st.camX - m.x, dz = st.camZ - m.z, horizD = Math.hypot(dx, dz);
+  if (horizD < minHorizD) {
+    if (horizD < 1e-4) { dx = 0; dz = 1; horizD = 1; }
+    st.camX = m.x + (dx / horizD) * minHorizD;
+    st.camZ = m.z + (dz / horizD) * minHorizD;
+    horizD = minHorizD;
+  }
+  const dFace = Math.max(0.5, horizD - frontR);
+  const lookHorizD = Math.max(0.25, Math.hypot(st.lookX - st.camX, st.lookZ - st.camZ));
+  const rayY = st.camY + (st.lookY - st.camY) * (horizD / lookHorizD);
+  const maxVisY = rayY + dFace * tanV * safeV;
+  const minVisY = rayY - dFace * tanV * safeV;
+  if (crownY > maxVisY) {
+    const lift = crownY - maxVisY;
+    st.camY += lift; st.lookY += lift;
+  } else if (chinY < minVisY) {
+    const drop = minVisY - chinY;
+    st.camY -= drop; st.lookY -= drop;
+  }
 }
 
 function pickMiiState(m, fried) {
@@ -2592,34 +2659,35 @@ function drawFindMii(dt, now) {
   let lX = Math.sin(now * 0.3) * 1.5, lY = 1.25, lZ = Math.cos(now * 0.3) * 1.5;
   let camSmooth = 0.38;
 
-  if (FM.camMode === 'follow' && FM.guys[FM.followIdx]) {
-    const fg = FM.guys[FM.followIdx];
+  const nextFov = 48 + 18 * kick * fried + 10 * FM.dropBlast;
+  const camRoll = Math.sin(now * 3.2) * 0.16 * fried;
+  const followedMii = (FM.camMode === 'follow' && FM.guys[FM.followIdx]) ? FM.guys[FM.followIdx] : null;
+  if (followedMii) {
     FM.followElapsed += dt;
-    // First ~2.4s: pan tight into his face (+Z front of head); then swing smoothly around to watch him run around!
+    // First ~2.4s: frame his full head cleanly (chin to crown/hat), then swing smoothly out to watch him run around
     const pullBack = smooth01(2.2, 4.2, FM.followElapsed);
     const angOff = pullBack * (0.85 * Math.sin(now * 0.55) + 0.55);
-    const viewAng = fg.camYaw + angOff;
-    const dist = 1.75 + 1.85 * pullBack - 0.25 * kick;
-    const headH = (fg.y + 1.18 * fg.baseScale);
-    tX = fg.x + Math.sin(viewAng) * dist;
-    tZ = fg.z + Math.cos(viewAng) * dist;
-    tY = headH + 0.12 + 0.85 * pullBack;
-    lX = fg.x; lY = headH - 0.10 * pullBack; lZ = fg.z;
-    camSmooth = 0.16;
-    // Keep the followed Mii actively running/doing things instead of standing still too long
-    if (fg.state === 'idle' && fg.timer > 0.6) { fg.state = 'walk'; fg.tx = rand(-10, 10); fg.tz = rand(-9, 9); }
+    const viewAng = followedMii.camYaw + angOff;
+    const fr = miiHeadFrameTarget(followedMii, viewAng, pullBack, kick, nextFov, c.aspect);
+    tX = fr.tX; tY = fr.tY; tZ = fr.tZ;
+    lX = fr.lX; lY = fr.lY; lZ = fr.lZ;
+    camSmooth = 0.15;
+    if (followedMii.state === 'idle' && followedMii.timer > 0.6) {
+      followedMii.state = 'walk'; followedMii.tx = rand(-10, 10); followedMii.tz = rand(-9, 9);
+    }
   }
 
   FM.camX = env(FM.camX, tX, dt, camSmooth, camSmooth + 0.1);
   FM.camY = env(FM.camY, tY, dt, camSmooth, camSmooth + 0.1);
   FM.camZ = env(FM.camZ, tZ, dt, camSmooth, camSmooth + 0.1);
-  FM.lookX = env(FM.lookX, lX, dt, 0.14, 0.22);
-  FM.lookY = env(FM.lookY, lY, dt, 0.14, 0.22);
-  FM.lookZ = env(FM.lookZ, lZ, dt, 0.14, 0.22);
+  FM.lookX = env(FM.lookX, lX, dt, 0.12, 0.20);
+  FM.lookY = env(FM.lookY, lY, dt, 0.10, 0.18);
+  FM.lookZ = env(FM.lookZ, lZ, dt, 0.12, 0.20);
+  if (followedMii) keepMiiHeadInFrame(FM, followedMii, nextFov, c.aspect, camRoll);
   c.position.set(FM.camX, FM.camY, FM.camZ);
   c.lookAt(FM.lookX, FM.lookY, FM.lookZ);
-  c.rotation.z += Math.sin(now * 3.2) * 0.16 * fried;
-  c.fov = 48 + 18 * kick * fried + 10 * FM.dropBlast;
+  c.rotation.z += camRoll;
+  c.fov = nextFov;
   c.updateProjectionMatrix();
 
   // Deep-fry CSS filter only when music actually gets intense
@@ -2630,13 +2698,13 @@ function drawFindMii(dt, now) {
   FM.r.render(FM.scene, c);
 }
 
-/* ---------- 8: Email Party Arena (Subject: "NIC VISUALIZER") ---------- */
+/* ---------- 8: Email Party Arena (Subject: ".") ---------- */
 const glc5 = document.getElementById('gl5');
 const EP = {
   ready: false, loading: false, failed: false,
   guys: [], knownIds: new Set(), spawnQueue: [], spawning: null,
   fried: 0, hue: 0, dropBlast: 0, orbitAng: 0,
-  pollTimer: 0, polling: false, statusText: 'empty · send image with subject "NIC VISUALIZER"',
+  pollTimer: 0, polling: false, statusText: 'empty · email an image with subject "."',
   cfgHost: 'imap.gmail.com', cfgUser: '', confetti: [],
 };
 
@@ -2651,8 +2719,10 @@ async function pollPartyInbox(force = false) {
       if (r.ok) st = await r.json();
     }
     if (!st) return;
-    if (st.host) EP.cfgHost = st.host;
-    if (st.user) EP.cfgUser = st.user;
+    if (window.vizApp) {
+      if (st.host) EP.cfgHost = st.host;
+      if (st.user) EP.cfgUser = st.user;
+    }
     const total = (st.members || []).length;
     EP.statusText = `${st.status}${st.lastError ? ' (' + st.lastError + ')' : ''} · ${total} guest${total === 1 ? '' : 's'}`;
     const infoEl = document.getElementById('bdPartyInfo');
@@ -2678,8 +2748,9 @@ function setPartyToast(state, senderText) {
   const el = document.getElementById('eptoast');
   if (!el) return;
   if (senderText !== undefined) {
+    const clean = String(senderText || '').replace(/<[^>]*>/g, '').replace(/\S+@\S+/g, '').trim();
     const sub = document.getElementById('eptoastSub');
-    if (sub) sub.textContent = senderText || 'New party guest arrived!';
+    if (sub) sub.textContent = (clean && clean !== 'From:') ? clean : 'New party guest arrived!';
   }
   el.classList.toggle('show', state === 'show');
   el.classList.toggle('fly', state === 'fly');
@@ -3228,6 +3299,9 @@ function drawParty(dt, now) {
   let lX = 0, lY = 1.2, lZ = 0;
   let camSmooth = 0.35;
 
+  const epNextFov = (EP.spawning ? 44 : 48) + 16 * kick * fried + 10 * EP.dropBlast;
+  const epRoll = Math.sin(now * 3.2) * 0.14 * fried;
+  let epHeadTargetMii = null;
   if (EP.spawning) {
     const sp = EP.spawning, sm = sp.mii;
     const u = clamp01(sp.t / sp.dur);
@@ -3244,38 +3318,38 @@ function drawParty(dt, now) {
       lX = sp.envX; lY = sp.envY + 0.15; lZ = sp.envZ;
       camSmooth = 0.11;
     } else {
-      // Close-up hero shot as the little guy pops out of the envelope & celebrates!
+      // Close-up hero shot as the little guy pops out of the envelope & celebrates (full head kept in frame!)
       const postU = (u - 0.50) / 0.50;
-      const sway = Math.sin(postU * Math.PI * 2) * 0.42;
-      tX = sway; tZ = 2.45 + 0.45 * (1 - smooth01(0.50, 0.68, u));
-      tY = sm.y + 1.18 * sm.baseScale;
-      lX = 0; lY = sm.y + 1.05 * sm.baseScale; lZ = 0;
-      camSmooth = 0.12;
+      const swayAng = Math.sin(postU * Math.PI * 2) * 0.16;
+      const fr = miiHeadFrameTarget(sm, swayAng, 0.22, kick, epNextFov, c.aspect);
+      tX = fr.tX; tY = fr.tY; tZ = fr.tZ + 0.35 * (1 - smooth01(0.50, 0.68, u));
+      lX = fr.lX; lY = fr.lY; lZ = fr.lZ;
+      epHeadTargetMii = sm;
+      camSmooth = 0.11;
     }
   } else if (EP.camMode === 'follow' && EP.guys[EP.followIdx]) {
     const fg = EP.guys[EP.followIdx];
     EP.followElapsed += dt;
     const pullBack = smooth01(2.2, 4.2, EP.followElapsed);
     const viewAng = fg.camYaw + pullBack * (0.85 * Math.sin(now * 0.55) + 0.55);
-    const dist = 1.75 + 1.85 * pullBack - 0.25 * kick;
-    const headH = fg.y + 1.18 * fg.baseScale;
-    tX = fg.x + Math.sin(viewAng) * dist;
-    tZ = fg.z + Math.cos(viewAng) * dist;
-    tY = headH + 0.12 + 0.85 * pullBack;
-    lX = fg.x; lY = headH - 0.10 * pullBack; lZ = fg.z;
-    camSmooth = 0.16;
+    const fr = miiHeadFrameTarget(fg, viewAng, pullBack, kick, epNextFov, c.aspect);
+    tX = fr.tX; tY = fr.tY; tZ = fr.tZ;
+    lX = fr.lX; lY = fr.lY; lZ = fr.lZ;
+    epHeadTargetMii = fg;
+    camSmooth = 0.15;
   }
 
   EP.camX = env(EP.camX, tX, dt, camSmooth, camSmooth + 0.1);
   EP.camY = env(EP.camY, tY, dt, camSmooth, camSmooth + 0.1);
   EP.camZ = env(EP.camZ, tZ, dt, camSmooth, camSmooth + 0.1);
-  EP.lookX = env(EP.lookX, lX, dt, 0.14, 0.22);
-  EP.lookY = env(EP.lookY, lY, dt, 0.14, 0.22);
-  EP.lookZ = env(EP.lookZ, lZ, dt, 0.14, 0.22);
+  EP.lookX = env(EP.lookX, lX, dt, 0.12, 0.20);
+  EP.lookY = env(EP.lookY, lY, dt, 0.10, 0.18);
+  EP.lookZ = env(EP.lookZ, lZ, dt, 0.12, 0.20);
+  if (epHeadTargetMii) keepMiiHeadInFrame(EP, epHeadTargetMii, epNextFov, c.aspect, epRoll);
   c.position.set(EP.camX, EP.camY, EP.camZ);
   c.lookAt(EP.lookX, EP.lookY, EP.lookZ);
-  c.rotation.z += Math.sin(now * 3.2) * 0.14 * fried;
-  c.fov = (EP.spawning ? 44 : 48) + 16 * kick * fried + 10 * EP.dropBlast;
+  c.rotation.z += epRoll;
+  c.fov = epNextFov;
   c.updateProjectionMatrix();
 
   glc5.style.filter = fried > 0.15
@@ -3290,7 +3364,8 @@ const glc4 = document.getElementById('gl4');
 const PL = {
   ready: false, loading: false, failed: false,
   z: 0, x: 0, y: 6.2, roll: 0, barrel: 0, evadeX: 0, evadeY: 0, shake: 0,
-  hype: 0, hue: 0, hillViz: null, hillCtx: null,
+  hype: 0, hue: 0, terror: 0, dropFlash: 0, attackCam: 0, afterburner: 0,
+  hillViz: null, hillCtx: null, steam: [],
 };
 
 function buildBoeing777(T) {
@@ -3552,128 +3627,252 @@ function buildBoeing777(T) {
   return { root, fans, exhausts, beaconMat };
 }
 
-// Colossal Muscular Titan that stalks the horizon and periodically swipes or lunges to bite the 777
+// Nightmare Flayed Colossal Titan: exposed skull-sinew face, razor fangs, furnace throat, bone claws & berserk drop assault
 function buildTitan(T) {
   const root = new T.Group();
 
-  // Striated muscle/skin texture
-  const mc = document.createElement('canvas'); mc.width = 256; mc.height = 256;
+  // Deep flayed anatomical muscle + necrotic vein canvas texture
+  const mc = document.createElement('canvas'); mc.width = 512; mc.height = 512;
   const mx = mc.getContext('2d');
-  mx.fillStyle = '#8e2430'; mx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 220; i++) {
-    mx.fillStyle = i % 3 === 0 ? '#b83b48' : i % 3 === 1 ? '#64141d' : '#d47a72';
-    mx.fillRect(rand(0, 256), rand(0, 256), rand(3, 18), rand(25, 90));
+  mx.fillStyle = '#3d0710'; mx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 420; i++) {
+    mx.fillStyle = i % 4 === 0 ? '#7e1422' : i % 4 === 1 ? '#a82334' : i % 4 === 2 ? '#230207' : 'rgba(232,210,188,0.22)';
+    mx.fillRect(rand(0, 512), rand(0, 512), rand(2, 14), rand(35, 150));
+  }
+  mx.strokeStyle = '#140104'; mx.lineWidth = 3;
+  for (let v = 0; v < 45; v++) {
+    mx.beginPath();
+    let vx = rand(0, 512), vy = rand(0, 512);
+    mx.moveTo(vx, vy);
+    for (let s = 0; s < 5; s++) { vx += rand(-36, 36); vy += rand(25, 70); mx.lineTo(vx, vy); }
+    mx.stroke();
   }
   const muscTex = new T.CanvasTexture(mc);
   muscTex.colorSpace = T.SRGBColorSpace;
   muscTex.wrapS = muscTex.wrapT = T.RepeatWrapping;
 
+  // Glowing magma/rage fissure emissive map that lights up on beats & drops
+  const vc = document.createElement('canvas'); vc.width = 256; vc.height = 256;
+  const vx = vc.getContext('2d');
+  vx.fillStyle = '#120204'; vx.fillRect(0, 0, 256, 256);
+  for (let v = 0; v < 38; v++) {
+    vx.strokeStyle = v % 3 === 0 ? '#ff5511' : '#cc1122';
+    vx.lineWidth = v % 3 === 0 ? 2.4 : 1.4;
+    vx.beginPath();
+    let px = rand(0, 256), py = rand(0, 256);
+    vx.moveTo(px, py);
+    for (let k = 0; k < 4; k++) { px += rand(-24, 24); py += rand(18, 48); vx.lineTo(px, py); }
+    vx.stroke();
+  }
+  const veinTex = new T.CanvasTexture(vc);
+  veinTex.colorSpace = T.SRGBColorSpace;
+  veinTex.wrapS = veinTex.wrapT = T.RepeatWrapping;
+
   const muscleMat = new T.MeshStandardMaterial({
-    map: muscTex, roughness: 0.62, metalness: 0.08, emissive: 0x380810, emissiveIntensity: 0.35,
+    map: muscTex, emissive: 0xff2211, emissiveMap: veinTex, emissiveIntensity: 0.45,
+    roughness: 0.56, metalness: 0.10,
   });
-  const boneMat = new T.MeshStandardMaterial({ color: 0xefe6d5, roughness: 0.45, metalness: 0.05 });
-  const darkMat = new T.MeshStandardMaterial({ color: 0x22050a, roughness: 0.8 });
-  const eyeMat = new T.MeshBasicMaterial({ color: 0xffee55 });
+  const boneMat = new T.MeshStandardMaterial({ color: 0xe4d6c0, roughness: 0.42, metalness: 0.08, emissive: 0x1a0808, emissiveIntensity: 0.2 });
+  const gumMat = new T.MeshStandardMaterial({ color: 0x560814, roughness: 0.35, metalness: 0.1 });
+  const darkMat = new T.MeshStandardMaterial({ color: 0x090103, roughness: 0.9 });
+  const eyeMat = new T.MeshBasicMaterial({ color: 0xff1e1e });
+  const pupilMat = new T.MeshBasicMaterial({ color: 0xffffff });
+  const eyeHaloMat = new T.MeshBasicMaterial({ color: 0xff1122, transparent: true, opacity: 0.42, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
+  const throatMat = new T.MeshBasicMaterial({ color: 0x4a060e });
 
   const torso = new T.Group();
   torso.position.set(0, 20, 0);
   root.add(torso);
 
-  // Massive waist, ribcage & broad shoulders
-  const abdomen = new T.Mesh(new T.CylinderGeometry(8.5, 6.8, 14, 18), muscleMat);
+  // Massive flayed waist, ribcage & broad shoulders
+  const abdomen = new T.Mesh(new T.CylinderGeometry(8.5, 6.6, 14, 18), muscleMat);
   abdomen.position.set(0, -4, 0);
-  abdomen.scale.set(1.15, 1, 0.72);
+  abdomen.scale.set(1.16, 1, 0.74);
   torso.add(abdomen);
 
-  const chest = new T.Mesh(new T.CylinderGeometry(11.5, 8.5, 14, 20), muscleMat);
+  const chest = new T.Mesh(new T.CylinderGeometry(12.0, 8.5, 14.5, 20), muscleMat);
   chest.position.set(0, 8, 0);
-  chest.scale.set(1.25, 1, 0.76);
+  chest.scale.set(1.28, 1, 0.78);
   torso.add(chest);
 
-  // Exposed bone ribs & sternum plates across chest
-  for (let r = 0; r < 5; r++) {
-    const rib = new T.Mesh(new T.TorusGeometry(8.2 + r * 0.45, 0.42, 8, 20, Math.PI * 0.85), boneMat);
-    rib.position.set(0, 3.2 + r * 2.1, 1.2);
-    rib.rotation.x = Math.PI / 2 + 0.15;
-    rib.rotation.z = Math.PI * 0.075;
-    rib.scale.set(1.22, 0.72, 1);
+  // Cracked sternum + 6 exposed curved bone ribs + jagged clavicles
+  const sternum = new T.Mesh(new T.BoxGeometry(2.3, 11.5, 1.6), boneMat);
+  sternum.position.set(0, 8.2, 8.2);
+  sternum.rotation.x = -0.08;
+  torso.add(sternum);
+  for (let r = 0; r < 6; r++) {
+    const rib = new T.Mesh(new T.TorusGeometry(8.1 + r * 0.46, 0.46, 8, 22, Math.PI * 0.88), boneMat);
+    rib.position.set(0, 2.5 + r * 2.05, 1.35);
+    rib.rotation.x = Math.PI / 2 + 0.16;
+    rib.rotation.z = Math.PI * 0.06;
+    rib.scale.set(1.24, 0.74, 1);
     torso.add(rib);
   }
+  for (const s of [-1, 1]) {
+    const clav = new T.Mesh(new T.CylinderGeometry(0.65, 0.85, 11.5, 10), boneMat);
+    clav.position.set(6.2 * s, 14.2, 5.2);
+    clav.rotation.z = Math.PI / 2 - s * 0.18;
+    clav.rotation.y = -s * 0.28;
+    torso.add(clav);
+  }
 
-  // Neck + Colossal Head + Hinged Jaw with teeth
+  // Jagged dorsal spine spikes jutting from upper back & neck
+  for (let sp = 0; sp < 6; sp++) {
+    const spike = new T.Mesh(new T.ConeGeometry(0.95 - sp * 0.06, 4.2 - sp * 0.2, 6), boneMat);
+    spike.position.set(0, 3.5 + sp * 2.4, -7.8 - (sp % 2) * 0.4);
+    spike.rotation.x = -1.15;
+    torso.add(spike);
+  }
+
+  // Sinewy neck + Skull-Flesh Colossal Head + Hinged Fanged Jaw
   const neck = new T.Group();
-  neck.position.set(0, 15.5, 1.0);
+  neck.position.set(0, 15.5, 1.2);
   torso.add(neck);
-  const neckMesh = new T.Mesh(new T.CylinderGeometry(3.4, 4.4, 4.5, 16), muscleMat);
+  const neckMesh = new T.Mesh(new T.CylinderGeometry(3.6, 4.7, 4.8, 16), muscleMat);
   neckMesh.position.y = 1.5;
   neck.add(neckMesh);
+  for (const s of [-1, 1]) {
+    const tendon = new T.Mesh(new T.CylinderGeometry(0.55, 0.85, 5.4, 8), boneMat);
+    tendon.position.set(2.3 * s, 1.7, 2.2);
+    tendon.rotation.z = s * 0.22;
+    tendon.rotation.x = 0.18;
+    neck.add(tendon);
+  }
 
   const head = new T.Group();
-  head.position.set(0, 4.8, 0.8);
+  head.position.set(0, 4.8, 0.9);
   neck.add(head);
 
-  const cranium = new T.Mesh(new T.SphereGeometry(4.6, 24, 20), muscleMat);
-  cranium.scale.set(0.92, 1.08, 1.02);
-  cranium.position.set(0, 1.6, 0);
+  const cranium = new T.Mesh(new T.SphereGeometry(4.65, 26, 22), muscleMat);
+  cranium.scale.set(0.93, 1.08, 1.04);
+  cranium.position.set(0, 1.65, 0);
   head.add(cranium);
 
-  // Brow ridge + cheekbones in exposed skull/sinew
-  const brow = new T.Mesh(new T.BoxGeometry(6.2, 1.1, 2.4), boneMat);
-  brow.position.set(0, 2.3, 3.4);
-  head.add(brow);
+  // Exposed pale skull forehead plate, zygomatic cheek arches & sunken black nasal pit
+  const skullPlate = new T.Mesh(new T.SphereGeometry(4.25, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.48), boneMat);
+  skullPlate.scale.set(0.90, 1.02, 1.06);
+  skullPlate.position.set(0, 1.85, 0.38);
+  head.add(skullPlate);
 
-  // Deep eye sockets + glowing eyes
   for (const s of [-1, 1]) {
-    const sock = new T.Mesh(new T.SphereGeometry(1.05, 12, 10), darkMat);
-    sock.position.set(1.65 * s, 1.65, 3.65);
+    // Angry V-angled demonic bone brow ridges
+    const brow = new T.Mesh(new T.BoxGeometry(3.4, 1.05, 2.5), boneMat);
+    brow.position.set(1.55 * s, 2.35, 3.45);
+    brow.rotation.z = -s * 0.28;
+    brow.rotation.y = -s * 0.18;
+    head.add(brow);
+
+    // Exposed zygomatic cheekbones
+    const cheek = new T.Mesh(new T.BoxGeometry(1.55, 1.25, 2.8), boneMat);
+    cheek.position.set(3.25 * s, 0.72, 2.65);
+    cheek.rotation.y = s * 0.35;
+    cheek.rotation.z = s * 0.18;
+    head.add(cheek);
+
+    // Cavernous black eye sockets + blazing crimson eyes + pinpoint white-hot pupils + glare halo
+    const sock = new T.Mesh(new T.SphereGeometry(1.22, 14, 12), darkMat);
+    sock.scale.set(1.08, 0.88, 0.95);
+    sock.position.set(1.65 * s, 1.55, 3.55);
     head.add(sock);
-    const eye = new T.Mesh(new T.SphereGeometry(0.52, 12, 10), eyeMat);
-    eye.position.set(1.65 * s, 1.65, 4.35);
+
+    const eye = new T.Mesh(new T.SphereGeometry(0.56, 12, 10), eyeMat);
+    eye.scale.set(1.1, 0.78, 0.8);
+    eye.position.set(1.65 * s, 1.52, 4.32);
     head.add(eye);
+
+    const pupil = new T.Mesh(new T.SphereGeometry(0.24, 10, 8), pupilMat);
+    pupil.scale.set(0.55, 1.25, 0.8); // vertical predator slit pupil
+    pupil.position.set(1.65 * s, 1.52, 4.72);
+    head.add(pupil);
+
+    const halo = new T.Mesh(new T.CircleGeometry(1.45, 16), eyeHaloMat);
+    halo.position.set(1.65 * s, 1.52, 4.65);
+    head.add(halo);
   }
 
-  // Upper teeth row
-  const upperJaw = new T.Mesh(new T.BoxGeometry(4.6, 1.1, 3.2), boneMat);
-  upperJaw.position.set(0, -0.35, 2.5);
-  head.add(upperJaw);
-  for (let t = -4; t <= 4; t++) {
-    const tooth = new T.Mesh(new T.BoxGeometry(0.42, 0.68, 0.35), boneMat);
-    tooth.position.set(t * 0.48, -1.05, 3.95 - Math.abs(t) * 0.12);
-    head.add(tooth);
+  // Exposed nasal bridge bone + hollow black skull nasal cavity
+  const nasalBone = new T.Mesh(new T.ConeGeometry(0.62, 1.5, 4), boneMat);
+  nasalBone.position.set(0, 1.35, 4.35);
+  nasalBone.rotation.x = 0.35;
+  head.add(nasalBone);
+  const nasalPit = new T.Mesh(new T.ConeGeometry(0.68, 1.35, 3), darkMat);
+  nasalPit.position.set(0, 0.62, 4.18);
+  nasalPit.rotation.x = Math.PI * 0.5;
+  head.add(nasalPit);
+
+  // Stretched cheek sinew cords that elongate as the Titan unhinges his jaw
+  const jawStraps = [];
+  for (const s of [-1, 1]) {
+    const strap = new T.Mesh(new T.CylinderGeometry(0.28, 0.32, 1.8, 8), muscleMat);
+    strap.position.set(2.38 * s, -0.95, 2.85);
+    strap.rotation.z = -s * 0.12;
+    head.add(strap);
+    jawStraps.push(strap);
   }
 
-  // Mouth cavity
-  const throat = new T.Mesh(new T.SphereGeometry(3.1, 14, 12), new T.MeshBasicMaterial({ color: 0x3b040c }));
-  throat.position.set(0, -0.8, 1.6);
+  // Upper raw gum ridge + 13 razor-sharp tapered fangs
+  const upperGum = new T.Mesh(new T.BoxGeometry(4.85, 0.95, 3.35), gumMat);
+  upperGum.position.set(0, -0.28, 2.58);
+  head.add(upperGum);
+  for (let t = -6; t <= 6; t++) {
+    const isCanine = Math.abs(t) === 3 || Math.abs(t) === 5;
+    const fLen = isCanine ? 1.32 : (0.95 - (Math.abs(t) % 2) * 0.16);
+    const fang = new T.Mesh(new T.ConeGeometry(isCanine ? 0.27 : 0.22, fLen, 6), boneMat);
+    fang.rotation.x = Math.PI + 0.08;
+    fang.position.set(t * 0.37, -0.72 - fLen * 0.42, 4.12 - Math.abs(t) * 0.13);
+    head.add(fang);
+  }
+
+  // Molten furnace throat cavity + inner mouth PointLight
+  const throat = new T.Mesh(new T.SphereGeometry(3.2, 14, 12), throatMat);
+  throat.position.set(0, -0.85, 1.55);
   head.add(throat);
+  const mouthLight = new T.PointLight(0xff3300, 0, 80);
+  mouthLight.position.set(0, -0.9, 3.6);
+  head.add(mouthLight);
 
-  // Articulated lower jaw
+  // Articulated lower jaw with exposed bone mandible + 13 upward-pointing fangs
   const jaw = new T.Group();
   jaw.position.set(0, -0.85, 0.8);
   head.add(jaw);
-  const jawBone = new T.Mesh(new T.BoxGeometry(4.4, 1.35, 3.8), boneMat);
-  jawBone.position.set(0, -1.05, 1.65);
+  const jawBone = new T.Mesh(new T.BoxGeometry(4.6, 1.35, 3.95), boneMat);
+  jawBone.position.set(0, -1.1, 1.72);
   jaw.add(jawBone);
-  const chinMuscle = new T.Mesh(new T.BoxGeometry(4.6, 0.9, 3.4), muscleMat);
-  chinMuscle.position.set(0, -1.55, 1.55);
+  const lowerGum = new T.Mesh(new T.BoxGeometry(4.5, 0.55, 3.55), gumMat);
+  lowerGum.position.set(0, -0.45, 1.82);
+  jaw.add(lowerGum);
+  const chinMuscle = new T.Mesh(new T.ConeGeometry(2.6, 2.2, 6), muscleMat);
+  chinMuscle.rotation.x = Math.PI * 0.72;
+  chinMuscle.position.set(0, -1.65, 2.55);
   jaw.add(chinMuscle);
-  for (let t = -4; t <= 4; t++) {
-    const tooth = new T.Mesh(new T.BoxGeometry(0.40, 0.68, 0.35), boneMat);
-    tooth.position.set(t * 0.46, -0.25, 3.35 - Math.abs(t) * 0.12);
-    jaw.add(tooth);
+  for (let t = -6; t <= 6; t++) {
+    const isCanine = Math.abs(t) === 3 || Math.abs(t) === 5;
+    const fLen = isCanine ? 1.25 : (0.88 - (Math.abs(t) % 2) * 0.14);
+    const fang = new T.Mesh(new T.ConeGeometry(isCanine ? 0.25 : 0.20, fLen, 6), boneMat);
+    fang.rotation.x = -0.10;
+    fang.position.set(t * 0.36, -0.18 + fLen * 0.42, 3.48 - Math.abs(t) * 0.12);
+    jaw.add(fang);
   }
 
-  // Articulated colossal arms + hands with 5 fingers (for swiping at the 777)
+  // Articulated colossal arms + shoulder bone spikes + 5 hooked razor claws per hand
+  const slashMatL = new T.MeshBasicMaterial({ color: 0xff1e38, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
+  const slashMatR = new T.MeshBasicMaterial({ color: 0xff1e38, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
   const arms = {};
   for (const [key, s] of [['L', -1], ['R', 1]]) {
     const sh = new T.Group();
     sh.position.set(14.2 * s, 12.8, 0.5);
     torso.add(sh);
 
-    const deltoid = new T.Mesh(new T.SphereGeometry(3.8, 16, 14), muscleMat);
+    const deltoid = new T.Mesh(new T.SphereGeometry(3.95, 16, 14), muscleMat);
     sh.add(deltoid);
+    for (let sp = 0; sp < 2; sp++) {
+      const shSpike = new T.Mesh(new T.ConeGeometry(0.78, 3.6 - sp * 0.6, 6), boneMat);
+      shSpike.position.set(s * (2.2 + sp * 1.1), 2.6 - sp * 0.9, -0.4);
+      shSpike.rotation.z = -s * (0.55 + sp * 0.28);
+      sh.add(shSpike);
+    }
 
-    const upper = new T.Mesh(new T.CylinderGeometry(3.1, 2.5, 15, 16), muscleMat);
+    const upper = new T.Mesh(new T.CylinderGeometry(3.2, 2.55, 15, 16), muscleMat);
     upper.position.set(0, -7.5, 0);
     sh.add(upper);
 
@@ -3681,10 +3880,14 @@ function buildTitan(T) {
     el.position.set(0, -15.0, 0);
     sh.add(el);
 
-    const elbowKnob = new T.Mesh(new T.SphereGeometry(2.6, 14, 12), muscleMat);
+    const elbowKnob = new T.Mesh(new T.SphereGeometry(2.7, 14, 12), muscleMat);
     el.add(elbowKnob);
+    const elbowSpike = new T.Mesh(new T.ConeGeometry(0.65, 2.8, 5), boneMat);
+    elbowSpike.position.set(0, 0.4, -2.4);
+    elbowSpike.rotation.x = -1.25;
+    el.add(elbowSpike);
 
-    const fore = new T.Mesh(new T.CylinderGeometry(2.5, 1.95, 15.5, 16), muscleMat);
+    const fore = new T.Mesh(new T.CylinderGeometry(2.6, 2.0, 15.5, 16), muscleMat);
     fore.position.set(0, -7.75, 0);
     el.add(fore);
 
@@ -3692,28 +3895,45 @@ function buildTitan(T) {
     hand.position.set(0, -16.0, 0);
     el.add(hand);
 
-    const palm = new T.Mesh(new T.BoxGeometry(3.8, 4.2, 1.5), muscleMat);
-    palm.position.set(0, -1.8, 0);
+    const palm = new T.Mesh(new T.BoxGeometry(4.1, 4.4, 1.65), muscleMat);
+    palm.position.set(0, -1.9, 0);
     hand.add(palm);
 
     const fingers = [];
     for (let f = -2; f <= 2; f++) {
       const fg = new T.Group();
-      fg.position.set(f * 0.78, -3.8, 0.1);
-      const ph1 = new T.Mesh(new T.CylinderGeometry(0.36, 0.30, 3.4, 8), boneMat);
-      ph1.position.y = -1.7;
-      ph1.rotation.x = 0.25;
+      fg.position.set(f * 0.84, -3.9, 0.15);
+      fg.rotation.z = f * 0.06;
+      const ph1 = new T.Mesh(new T.CylinderGeometry(0.40, 0.34, 2.8, 8), boneMat);
+      ph1.position.y = -1.35;
+      ph1.rotation.x = 0.28;
       fg.add(ph1);
+      const knuckle = new T.Group();
+      knuckle.position.set(0, -2.65, 0.38);
+      const claw = new T.Mesh(new T.ConeGeometry(0.36, 3.8, 6), boneMat);
+      claw.rotation.x = Math.PI + 0.52; // curved razor claw tip
+      claw.position.set(0, -1.55, 0.85);
+      knuckle.add(claw);
+      fg.add(knuckle);
       hand.add(fg);
-      fingers.push(fg);
+      fingers.push({ fg, knuckle });
     }
-    arms[key] = { sh, el, hand, fingers, s };
+
+    // Crimson air-rip slash arc attached to each clawed hand
+    const sMat = key === 'L' ? slashMatL : slashMatR;
+    const slashArc = new T.Mesh(new T.RingGeometry(3.2, 6.8, 18, 1, 0, Math.PI * 1.15), sMat);
+    slashArc.position.set(0, -5.5, 1.2);
+    slashArc.rotation.y = s * 0.4;
+    hand.add(slashArc);
+
+    arms[key] = { sh, el, hand, fingers, slashMat: sMat, s };
   }
 
   return {
-    root, torso, neck, head, jaw, arms, eyeMat,
-    state: 'stalk', cooldown: 5.5, timer: 0, dur: 2.8,
-    baseX: 0, x: 0, y: -14, z: -98, lungeZ: 0, targetX: 0, targetY: 6.2, evaded: false,
+    root, torso, neck, head, jaw, jawStraps, arms,
+    muscleMat, eyeMat, eyeHaloMat, throatMat, mouthLight,
+    state: 'stalk', cooldown: 4.8, timer: 0, dur: 3.0,
+    baseX: 0, x: 0, y: -16, z: -94, targetX: 0, targetY: 6.2, evaded: false, hitMask: 0,
   };
 }
 
@@ -3739,23 +3959,28 @@ async function initPlane() {
   // Moody vaporwave twilight sky + chrome reflection map (no horizon sun — Titan looms there instead)
   const sky = document.createElement('canvas'); sky.width = 4; sky.height = 256;
   const skx = sky.getContext('2d'), sgr = skx.createLinearGradient(0, 0, 0, 256);
-  sgr.addColorStop(0, '#14082e'); sgr.addColorStop(0.45, '#4b1d7a'); sgr.addColorStop(0.80, '#a8286e'); sgr.addColorStop(1, '#e06377');
+  sgr.addColorStop(0, '#120526'); sgr.addColorStop(0.45, '#47186e'); sgr.addColorStop(0.80, '#9e1f5c'); sgr.addColorStop(1, '#d94b61');
   skx.fillStyle = sgr; skx.fillRect(0, 0, 4, 256);
   const skyTex = new T.CanvasTexture(sky); skyTex.colorSpace = T.SRGBColorSpace;
   skyTex.mapping = T.EquirectangularReflectionMapping;
   scene.background = skyTex;
   scene.environment = skyTex;
-  scene.fog = new T.Fog(0x7c2262, 55, 175);
+  scene.fog = new T.Fog(0x7c2262, 55, 185);
 
-  const cam = new T.PerspectiveCamera(52, W / H, 0.1, 260);
-  Object.assign(PL, { r, scene, cam });
+  const cam = new T.PerspectiveCamera(52, W / H, 0.1, 280);
+  Object.assign(PL, {
+    r, scene, cam,
+    baseFogCol: new T.Color(0x7c2262), terrorFogCol: new T.Color(0x3a040e),
+    _v0: new T.Vector3(), _v1: new T.Vector3(), _up: new T.Vector3(0, 1, 0),
+    _camF: new T.Vector3(), _camR: new T.Vector3(), _camU: new T.Vector3(),
+  });
   addEventListener('resize', () => { r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); });
 
-  // Balanced dramatic lighting for both the 777 and the colossal Titan
-  scene.add(new T.HemisphereLight(0xffd0ee, 0x00d8ff, 1.85));
-  const sunL = new T.DirectionalLight(0xfff0e4, 2.1); sunL.position.set(10, 22, 16); scene.add(sunL);
+  // Dramatic lighting + crimson Titan rim light
+  scene.add(new T.HemisphereLight(0xffd0ee, 0x00d8ff, 1.8));
+  const sunL = new T.DirectionalLight(0xfff0e4, 2.05); sunL.position.set(10, 22, 16); scene.add(sunL);
   const rimL = new T.DirectionalLight(0x00f5ff, 1.35); rimL.position.set(-14, 12, -18); scene.add(rimL);
-  const titanRim = new T.PointLight(0xff3355, 3.2, 120); titanRim.position.set(0, 28, -72); scene.add(titanRim);
+  const titanRim = new T.PointLight(0xff2244, 3.6, 145); titanRim.position.set(0, 28, -72); scene.add(titanRim);
   PL.titanRim = titanRim;
 
   // Offscreen MilkDrop canvas for the 16th preset in the pack (index 15)
@@ -3771,7 +3996,7 @@ async function initPlane() {
     if (MODE === 'plane' && MD.pinTitle) { updateMdLabelText(); mdLabel.style.opacity = 1; }
   }
 
-  // Procedurally generated low-poly hills textured by the 3rd MilkDrop preset
+  // Procedurally generated low-poly hills textured by the MilkDrop preset
   const tGeo = new T.PlaneGeometry(160, 210, 42, 46);
   tGeo.rotateX(-Math.PI / 2);
   const tMat = new T.MeshStandardMaterial({
@@ -3787,15 +4012,109 @@ async function initPlane() {
   scene.add(terrainWire);
   PL.tGeo = tGeo; PL.tMat = tMat; PL.wireMat = wireMat;
 
-  // Colossal slow-moving Titan in the background + Boeing 777 in foreground
+  // Colossal Titan + scalding steam/hell-ember particle pool + Boeing 777
   PL.titan = buildTitan(T);
   scene.add(PL.titan.root);
+
+  PL.steam = [];
+  const steamGeo = new T.SphereGeometry(1.15, 8, 6);
+  for (let i = 0; i < 42; i++) {
+    const isEmber = i % 3 === 0;
+    const sm = new T.MeshBasicMaterial({
+      color: isEmber ? 0xff4411 : 0x5c1824,
+      transparent: true, opacity: 0,
+      blending: isEmber ? T.AdditiveBlending : T.NormalBlending,
+      depthWrite: false,
+    });
+    const mesh = new T.Mesh(steamGeo, sm);
+    mesh.visible = false;
+    scene.add(mesh);
+    PL.steam.push({ mesh, mat: sm, isEmber, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1, sc: 1 });
+  }
 
   PL.plane = buildBoeing777(T);
   scene.add(PL.plane.root);
 
   PL.ready = true;
   if (MODE === 'plane') glc4.style.display = 'block';
+}
+
+// Exact 3D camera-frustum solver: keeps the Titan's crown, skull, shoulders & sweeping claws inside frame
+function clampTitanToFrame(ti, c, lookX, lookY, lookZ) {
+  const E = c.position, F = PL._camF, R = PL._camR, U = PL._camU, P = PL._v0, V = PL._v1;
+  F.set(lookX - E.x, lookY - E.y, lookZ - E.z).normalize();
+  R.crossVectors(F, PL._up).normalize();
+  U.crossVectors(R, F).normalize();
+
+  const tanV = Math.tan((c.fov * 0.5) * Math.PI / 180);
+  const tanH = tanV * Math.max(0.5, c.aspect || 1.5);
+  const cosR = Math.cos(Math.min(0.42, Math.abs(c.rotation.z)));
+  const safeX = 0.83 * cosR, safeY = 0.83 * cosR;
+  const attacking = ti.state !== 'stalk';
+
+  const measure = () => {
+    ti.root.position.set(ti.x, ti.y, ti.z);
+    ti.root.updateMatrixWorld(true);
+    let minDx = 1e9, maxDx = -1e9, maxDy = -1e9, minFaceDy = 1e9, minDz = 1e9;
+    let overR = -1e9, overL = -1e9, overTop = -1e9;
+    const checkPt = (obj, lx, ly, lz, isLowerRef) => {
+      P.set(lx, ly, lz).applyMatrix4(obj.matrixWorld);
+      V.subVectors(P, E);
+      const dz = Math.max(4, V.dot(F));
+      const dx = V.dot(R), dy = V.dot(U);
+      if (isLowerRef) {
+        if (dy < minFaceDy) minFaceDy = dy;
+        return { dx, dy, dz };
+      }
+      if (dz < minDz) minDz = dz;
+      if (dx < minDx) minDx = dx;
+      if (dx > maxDx) maxDx = dx;
+      if (dy > maxDy) maxDy = dy;
+      const rEx = dx - dz * tanH * safeX;
+      const lEx = -dx - dz * tanH * safeX;
+      const tEx = dy - dz * tanV * safeY;
+      if (rEx > overR) overR = rEx;
+      if (lEx > overL) overL = lEx;
+      if (tEx > overTop) overTop = tEx;
+      return { dx, dy, dz };
+    };
+    checkPt(ti.head, 0, 7.1, 0.6, false);
+    checkPt(ti.head, 0, 5.4, 4.9, false);
+    checkPt(ti.head, -5.0, 2.0, 2.6, false);
+    checkPt(ti.head, 5.0, 2.0, 2.6, false);
+    checkPt(ti.arms.L.sh, -5.0, 4.0, 0, false);
+    checkPt(ti.arms.R.sh, 5.0, 4.0, 0, false);
+    checkPt(ti.arms.L.el, -3.0, 0, 0, false);
+    checkPt(ti.arms.R.el, 3.0, 0, 0, false);
+    if (attacking) {
+      checkPt(ti.arms.L.hand, 0, -8.0, 1.2, false);
+      checkPt(ti.arms.R.hand, 0, -8.0, 1.2, false);
+    }
+    const jawRef = checkPt(ti.jaw, 0, -2.2, 3.8, true);
+    checkPt(ti.torso, 0, 6.0, 3.0, true);
+    return { minDx, maxDx, maxDy, minFaceDy, minDz, overR, overL, overTop, jawRef };
+  };
+
+  let m = measure();
+  const spanX = m.maxDx - m.minDx;
+  const spanY = Math.max(0, m.maxDy - m.minFaceDy);
+  const reqDz = Math.max(24, (spanX * 0.52) / (tanH * safeX), (spanY * 0.60) / (tanV * safeY));
+  if (m.minDz < reqDz) {
+    ti.z -= (reqDz - m.minDz);
+    m = measure();
+  }
+  const rx = Math.max(0.82, Math.abs(R.x)), uy = Math.max(0.82, Math.abs(U.y));
+  if (m.overR > 0 && m.overL <= 0) ti.x -= m.overR / rx;
+  else if (m.overL > 0 && m.overR <= 0) ti.x += m.overL / rx;
+  else if (m.overR > 0 && m.overL > 0) ti.x -= 0.5 * (m.overR - m.overL) / rx;
+
+  if (m.overTop > 0) {
+    ti.y -= m.overTop / uy;
+  } else {
+    const underJaw = -m.jawRef.dy - m.jawRef.dz * tanV * 0.54 * cosR;
+    if (underJaw > 0) ti.y += Math.min(underJaw, -m.overTop) / uy;
+  }
+  ti.root.position.set(ti.x, ti.y, ti.z);
 }
 
 function drawPlane(dt, now) {
@@ -3807,7 +4126,7 @@ function drawPlane(dt, now) {
     return;
   }
 
-  // Render the 3rd MilkDrop preset onto the hill texture canvas
+  // Render the 16th MilkDrop preset onto the hill texture canvas
   if (MD.lib && AUDIO.ctx && PL.presetName) {
     if (!PL.hillViz || PL.hillCtx !== AUDIO.ctx) {
       PL.hillViz = MD.lib.createVisualizer(AUDIO.ctx, PL.hillCv, { width: 512, height: 512, pixelRatio: 1, textureRatio: 1 });
@@ -3820,8 +4139,10 @@ function drawPlane(dt, now) {
   }
 
   const kick = BV[1] || 0, high = BV[5] || 0;
-  PL.hype = env(PL.hype, clamp01(0.7 * X.relLevel + 0.3 * kick), dt, 0.3, 1.0);
-  const spd = 28 + 22 * PL.hype + 10 * kick;
+  PL.hype = env(PL.hype, clamp01(0.7 * X.relLevel + 0.3 * kick), dt, 0.28, 1.0);
+  PL.dropFlash = Math.max(0, (PL.dropFlash || 0) - dt * 2.1);
+  PL.afterburner = Math.max(0, (PL.afterburner || 0) - dt * 1.4);
+  const spd = 28 + 24 * PL.hype + 12 * kick + 18 * PL.afterburner;
   PL.z -= spd * dt;
 
   // Scroll MilkDrop texture & update procedural low-poly hills
@@ -3840,126 +4161,240 @@ function drawPlane(dt, now) {
   PL.scene.children.forEach(ch => { if (ch.geometry === PL.tGeo) ch.position.z = zOff; });
   PL.wireMat.opacity = 0.14 + 0.28 * high;
 
-  // ---- Colossal Titan AI & slow heavy kinematics ----
+  // ---- Colossal Titan AI: stalks during build-ups, attacks HARD immediately on every drop ----
   const ti = PL.titan;
-  const gait = now * 0.62; // slow, ponderous colossal stride
-  if (ti.state === 'stalk') {
-    ti.cooldown -= dt * (0.85 + 0.5 * PL.hype);
-    if (ti.cooldown <= 0 || (X.drop && ti.cooldown < 8)) {
+  const gait = now * 0.66;
+  const suddenBassSurge = !X.breakdown && ti.state === 'stalk' && ti.cooldown < 5.0 && X.rel.bass > 1.85 && F.beat && F.beatStr > 0.78;
+  if (X.drop) {
+    // Guaranteed immediate berserk 3-hit combo assault whenever a drop hits!
+    ti.state = 'dropAssault';
+    ti.dur = 4.25;
+    ti.timer = 0;
+    ti.targetX = PL.x;
+    ti.targetY = PL.y;
+    ti.evaded = false;
+    ti.hitMask = 0;
+    PL.dropFlash = 1.0;
+    PL.afterburner = 1.0;
+    PL.shake = Math.max(PL.shake, 1.25);
+  } else if (ti.state === 'stalk') {
+    ti.cooldown -= dt * (0.95 + 0.70 * PL.hype);
+    if (ti.cooldown <= 0 || suddenBassSurge) {
       const r = Math.random();
-      ti.state = r < 0.34 ? 'swipeL' : r < 0.68 ? 'swipeR' : 'bite';
-      ti.dur = ti.state === 'bite' ? 3.4 : 3.1;
+      ti.state = r < 0.28 ? 'swipeL' : r < 0.56 ? 'swipeR' : r < 0.80 ? 'doubleSmash' : 'bite';
+      ti.dur = ti.state === 'bite' ? 3.2 : ti.state === 'doubleSmash' ? 3.3 : 2.9;
       ti.timer = 0;
       ti.targetX = PL.x;
       ti.targetY = PL.y;
       ti.evaded = false;
+      ti.hitMask = 0;
     }
   } else {
     ti.timer += dt;
     if (ti.timer >= ti.dur) {
       ti.state = 'stalk';
-      ti.cooldown = rand(7.5, 13.5);
+      ti.cooldown = rand(5.8, 10.5);
     }
   }
 
-  // Default slow stalking pose
-  let tZ = -96 + Math.sin(now * 0.23) * 6;
-  let tX = Math.sin(now * 0.19) * 14;
-  let tY = -13.5 + Math.abs(Math.sin(gait)) * 1.8;
-  let torsoPitch = 0.08 + Math.sin(gait * 2) * 0.03;
-  let torsoYaw = Math.sin(gait) * 0.12;
-  let torsoRoll = Math.cos(gait) * 0.06;
-  let headPitch = 0.12, headYaw = clampTo((PL.x - ti.x) * 0.025, -0.45, 0.45), jawOpen = 0.08 + 0.12 * kick;
-  let shL = [0.22 + Math.sin(gait) * 0.18, 0, -0.18], elL = [-0.45, 0, 0];
-  let shR = [0.22 - Math.sin(gait) * 0.18, 0,  0.18], elR = [-0.45, 0, 0];
+  // Menacing build-up creep: during breakdowns/risers, he looms closer & pries his furnace jaw open
+  const buildCreep = X.breakdown ? clamp01(0.25 + 0.75 * X.build) : 0;
+  let tZ = -92 + 28 * buildCreep + Math.sin(now * 0.25) * 5;
+  let tX = Math.sin(now * 0.20) * (12 * (1 - 0.65 * buildCreep)) + PL.x * 0.35 * buildCreep;
+  let tY = -16.5 - 3.5 * buildCreep + Math.abs(Math.sin(gait)) * 1.9;
+  let torsoPitch = 0.10 + 0.18 * buildCreep + Math.sin(gait * 2) * 0.035;
+  let torsoYaw = Math.sin(gait) * 0.13 * (1 - 0.5 * buildCreep);
+  let torsoRoll = Math.cos(gait) * 0.065;
+  let headPitch = 0.10 - 0.12 * buildCreep;
+  let headYaw = clampTo((PL.x - ti.x) * 0.03, -0.45, 0.45);
+  let jawOpen = 0.10 + 0.16 * kick + 0.68 * buildCreep;
+  let shL = [0.22 + Math.sin(gait) * 0.18 - 0.35 * buildCreep, 0, -0.22 - 0.15 * buildCreep], elL = [-0.48, 0, 0];
+  let shR = [0.22 - Math.sin(gait) * 0.18 - 0.35 * buildCreep, 0,  0.22 + 0.15 * buildCreep], elR = [-0.48, 0, 0];
+  let clawCurlL = 0.35 + 0.25 * buildCreep, clawCurlR = 0.35 + 0.25 * buildCreep;
+  let slashOpL = 0, slashOpR = 0;
+  let attackPresence = buildCreep * 0.45;
 
   if (ti.state !== 'stalk') {
-    const u = clamp01(ti.timer / ti.dur); // 0..1 attack timeline
-    // Smooth windup (0..0.38) -> violent strike (0.38..0.58) -> heavy recovery (0.58..1.0)
-    const lunge = u < 0.52 ? smooth01(0.0, 0.48, u) : 1 - smooth01(0.55, 1.0, u);
-    ti.eyeMat.color.setHex(u > 0.2 && u < 0.7 ? 0xff2244 : 0xffee55);
+    const u = clamp01(ti.timer / ti.dur);
+    if (ti.state === 'dropAssault') {
+      // Relentless 3-hit berserk combo: [0..0.30] Right Slash -> [0.30..0.58] Left Slam -> [0.58..0.88] Fanged Jaw-Snap!
+      const lunge = u < 0.82 ? smooth01(0.0, 0.13, u) : 1 - smooth01(0.82, 1.0, u);
+      attackPresence = lunge;
+      tZ = -92 + 56 * lunge; // surges forward fast right onto the drop!
+      tX = PL.x * 0.42 * lunge;
+      tY = -16.5 - 6.8 * lunge;
 
-    if (ti.state === 'swipeL' || ti.state === 'swipeR') {
+      if (u < 0.30) {
+        // Hit 1: Explosive Right-Claw Slash across the 777
+        const w1 = smooth01(0.0, 0.10, u), s1 = smooth01(0.10, 0.22, u), r1 = smooth01(0.23, 0.30, u);
+        torsoYaw = (0.65 * w1 - 1.35 * s1) * (1 - 0.5 * r1);
+        torsoPitch = 0.28 * lunge;
+        torsoRoll = -0.18 * s1;
+        jawOpen = 0.85 * lunge;
+        shR = [-1.42 * w1 * (1 - 0.3 * r1), (0.85 * w1 - 2.05 * s1) * (1 - 0.4 * r1), 0.65 * w1 - 0.45 * s1];
+        elR = [-0.85 * w1 + 0.62 * s1 - 0.2, 0, 0];
+        shL = [0.35, -0.35, -0.45]; elL = [-0.65, 0, 0];
+        clawCurlR = 0.85; slashOpR = Math.sin(smooth01(0.09, 0.24, u) * Math.PI) * 0.85;
+        if (!(ti.hitMask & 1) && u > 0.12) {
+          ti.hitMask |= 1;
+          PL.evadeX = -6.2; PL.evadeY = 2.5; PL.barrel = -Math.PI * 2;
+          PL.shake = Math.max(PL.shake, 1.15); PL.dropFlash = Math.max(PL.dropFlash, 0.65);
+        }
+      } else if (u < 0.58) {
+        // Hit 2: Savage Left-Claw Counter-Hook across opposite wing
+        const w2 = smooth01(0.30, 0.39, u), s2 = smooth01(0.39, 0.51, u), r2 = smooth01(0.51, 0.58, u);
+        torsoYaw = (-0.70 * w2 + 1.40 * s2) * (1 - 0.5 * r2);
+        torsoPitch = 0.32 * lunge;
+        torsoRoll = 0.18 * s2;
+        jawOpen = 0.95;
+        shL = [-1.48 * w2 * (1 - 0.3 * r2), (-0.88 * w2 + 2.10 * s2) * (1 - 0.4 * r2), -0.65 * w2 + 0.45 * s2];
+        elL = [-0.85 * w2 + 0.62 * s2 - 0.2, 0, 0];
+        shR = [0.35, 0.35, 0.45]; elR = [-0.65, 0, 0];
+        clawCurlL = 0.9; slashOpL = Math.sin(smooth01(0.38, 0.53, u) * Math.PI) * 0.85;
+        if (!(ti.hitMask & 2) && u > 0.40) {
+          ti.hitMask |= 2;
+          PL.evadeX = 6.4; PL.evadeY = 2.8; PL.barrel = Math.PI * 2;
+          PL.shake = Math.max(PL.shake, 1.2); PL.dropFlash = Math.max(PL.dropFlash, 0.55);
+          PL.afterburner = 0.9;
+        }
+      } else {
+        // Hit 3: Colossal Fanged Jaw-Snap + Double-Claw Grab Finisher!
+        const prep = smooth01(0.58, 0.70, u), snap = smooth01(0.71, 0.79, u), rec = smooth01(0.83, 1.0, u);
+        tZ = -92 + (62 * lunge);
+        tX = PL.x * 0.55 * (1 - rec);
+        tY = -16.5 - 11.5 * lunge; // lowers chest so his massive fanged skull aligns dead-level with the 777!
+        torsoPitch = (0.44 * prep + 0.08 * snap) * (1 - rec) + 0.10 * rec;
+        headPitch = (-0.26 * prep + 0.28 * snap) * (1 - rec);
+        jawOpen = (1.16 * prep) * (1 - snap) + 0.05;
+        shL = [(-1.25 * prep + 0.35 * snap) * (1 - rec), (-0.55 * prep + 0.85 * snap) * (1 - rec), -0.38];
+        shR = [(-1.25 * prep + 0.35 * snap) * (1 - rec), ( 0.55 * prep - 0.85 * snap) * (1 - rec),  0.38];
+        elL = [-0.55 - 0.35 * snap, 0, 0]; elR = [-0.55 - 0.35 * snap, 0, 0];
+        clawCurlL = clawCurlR = 0.45 + 0.65 * snap;
+        slashOpL = slashOpR = Math.sin(smooth01(0.68, 0.80, u) * Math.PI) * 0.65;
+        if (!(ti.hitMask & 4) && u > 0.70) {
+          ti.hitMask |= 4;
+          PL.evadeX = (PL.x >= 0 ? -1 : 1) * 5.6;
+          PL.evadeY = 3.4;
+          PL.barrel = (PL.x >= 0 ? -1 : 1) * Math.PI * 2;
+          PL.shake = 1.45;
+          PL.dropFlash = 0.85;
+          PL.afterburner = 1.0;
+        }
+      }
+    } else if (ti.state === 'swipeL' || ti.state === 'swipeR') {
       const isL = ti.state === 'swipeL';
       const s = isL ? -1 : 1;
-      tZ = -96 + 72 * lunge; // surges from z=-96 right up to z=-24!
-      tX = ti.targetX - s * 11 * lunge;
-      tY = -15.5 + 3.0 * lunge;
-      const wind = smooth01(0.0, 0.36, u);
-      const slash = smooth01(0.36, 0.56, u);
-      const recov = smooth01(0.62, 1.0, u);
-      torsoYaw = s * (-0.55 * wind + 1.15 * slash) * (1 - recov);
-      torsoPitch = (0.28 * wind + 0.18 * slash) * (1 - recov);
-      jawOpen = 0.45 * lunge;
-
-      // Raise arm wide back, then sweep horizontally right across the 777's altitude!
-      const armPitch = -1.45 * wind * (1 - recov);
-      const armYaw = s * (-0.85 * wind + 2.05 * slash) * (1 - recov);
-      const armRoll = s * (-0.75 * wind + 0.55 * slash) * (1 - recov);
-      const elbBend = (-0.85 * wind + 0.55 * slash) * (1 - recov) - 0.25;
-      if (isL) { shL = [armPitch, armYaw, armRoll]; elL = [elbBend, 0, 0]; }
-      else     { shR = [armPitch, armYaw, armRoll]; elR = [elbBend, 0, 0]; }
-
-      if (!ti.evaded && u > 0.39) {
+      const lunge = u < 0.55 ? smooth01(0.0, 0.40, u) : 1 - smooth01(0.58, 1.0, u);
+      attackPresence = lunge;
+      tZ = -92 + 56 * lunge; // surges to z ≈ -36 so full head, shoulders & claws stay cleanly framed
+      tX = clampTo(ti.targetX * 0.45 - s * 4.2 * lunge, -9, 9);
+      tY = -16.5 - 5.5 * lunge;
+      const wind = smooth01(0.0, 0.32, u);
+      const slash = smooth01(0.32, 0.52, u);
+      const recov = smooth01(0.60, 1.0, u);
+      torsoYaw = s * (-0.62 * wind + 1.28 * slash) * (1 - recov);
+      torsoPitch = (0.24 * wind + 0.20 * slash) * (1 - recov);
+      jawOpen = 0.72 * lunge;
+      const armPitch = -1.42 * wind * (1 - recov);
+      const armYaw = s * (-0.82 * wind + 2.05 * slash) * (1 - recov);
+      const armRoll = s * (-0.62 * wind + 0.48 * slash) * (1 - recov);
+      const elbBend = (-0.80 * wind + 0.55 * slash) * (1 - recov) - 0.25;
+      if (isL) {
+        shL = [armPitch, armYaw, armRoll]; elL = [elbBend, 0, 0];
+        clawCurlL = 0.85 * lunge; slashOpL = Math.sin(smooth01(0.31, 0.54, u) * Math.PI) * 0.75;
+      } else {
+        shR = [armPitch, armYaw, armRoll]; elR = [elbBend, 0, 0];
+        clawCurlR = 0.85 * lunge; slashOpR = Math.sin(smooth01(0.31, 0.54, u) * Math.PI) * 0.75;
+      }
+      if (!ti.evaded && u > 0.34) {
         ti.evaded = true;
-        PL.evadeX = -s * 5.8;       // hard bank away from the sweeping hand
-        PL.evadeY = 2.4;            // emergency climb
+        PL.evadeX = -s * 5.8;
+        PL.evadeY = 2.5;
         PL.barrel = -s * Math.PI * 2;
-        PL.shake = 0.85;
+        PL.shake = 0.95;
+        PL.afterburner = 0.65;
+      }
+    } else if (ti.state === 'doubleSmash') {
+      // Raises both clawed hands overhead while roaring, then slams both claws down across the 777!
+      const lunge = u < 0.56 ? smooth01(0.0, 0.40, u) : 1 - smooth01(0.60, 1.0, u);
+      attackPresence = lunge;
+      const wind = smooth01(0.0, 0.35, u), slam = smooth01(0.35, 0.53, u), recov = smooth01(0.62, 1.0, u);
+      tZ = -92 + 54 * lunge;
+      tX = clampTo(ti.targetX * 0.45 * lunge, -8, 8);
+      tY = -16.5 - (7.5 * wind - 2.5 * slam) * (1 - recov);
+      torsoPitch = (-0.14 * wind + 0.52 * slam) * (1 - recov) + 0.08;
+      headPitch = (-0.22 * wind + 0.25 * slam) * (1 - recov);
+      jawOpen = (0.95 * wind) * (1 - 0.4 * recov);
+      const aPitch = (-2.15 * wind + 1.75 * slam) * (1 - recov) + 0.15 * recov;
+      const aYaw = (0.35 * wind - 0.65 * slam) * (1 - recov);
+      shL = [aPitch, -aYaw, -0.32 * (1 - slam)]; elL = [-0.55 + 0.25 * slam, 0, 0];
+      shR = [aPitch,  aYaw,  0.32 * (1 - slam)]; elR = [-0.55 + 0.25 * slam, 0, 0];
+      clawCurlL = clawCurlR = 0.45 + 0.5 * slam;
+      slashOpL = slashOpR = Math.sin(smooth01(0.34, 0.55, u) * Math.PI) * 0.8;
+      if (!ti.evaded && u > 0.37) {
+        ti.evaded = true;
+        const dir = Math.random() < 0.5 ? -1 : 1;
+        PL.evadeX = dir * 6.0;
+        PL.evadeY = -1.6; // dives under the double overhead smash, then climbs
+        PL.barrel = dir * Math.PI * 2;
+        PL.shake = 1.15;
+        PL.afterburner = 0.85;
       }
     } else if (ti.state === 'bite') {
-      // Colossal lunge straight at the 777 with jaws wide open, snapping shut at u ≈ 0.54
-      const snap = smooth01(0.48, 0.57, u);
-      tZ = -96 + 80 * lunge; // lunges head right up to z=-16 behind/around the 777!
-      tX = ti.targetX * lunge + tX * (1 - lunge);
-      tY = (-24.5 * lunge) + tY * (1 - lunge); // lowers torso so head aligns with 777 altitude
-      torsoPitch = 0.58 * lunge;
-      headPitch = -0.28 * lunge + 0.22 * snap;
-      jawOpen = (1.05 * smooth01(0.08, 0.44, u)) * (1 - snap) + 0.04;
-      shL = [0.55 * lunge, -0.3 * lunge, -0.45];
-      shR = [0.55 * lunge,  0.3 * lunge,  0.45];
-
-      if (!ti.evaded && u > 0.43) {
+      // Lunges straight at the 777 with furnace throat blazing, snapping razor fangs shut!
+      const lunge = u < 0.54 ? smooth01(0.0, 0.44, u) : 1 - smooth01(0.56, 1.0, u);
+      attackPresence = lunge;
+      const snap = smooth01(0.46, 0.55, u);
+      tZ = -92 + 60 * lunge;
+      tX = clampTo(ti.targetX * 0.55 * lunge, -8, 8);
+      tY = -16.5 - 11.0 * lunge;
+      torsoPitch = 0.44 * lunge;
+      headPitch = -0.26 * lunge + 0.24 * snap;
+      jawOpen = (1.12 * smooth01(0.06, 0.42, u)) * (1 - snap) + 0.05;
+      shL = [-0.75 * lunge, -0.35 * lunge, -0.45]; elL = [-0.55, 0, 0];
+      shR = [-0.75 * lunge,  0.35 * lunge,  0.45]; elR = [-0.55, 0, 0];
+      clawCurlL = clawCurlR = 0.5 + 0.45 * snap;
+      if (!ti.evaded && u > 0.42) {
         ti.evaded = true;
-        PL.evadeX = (Math.random() < 0.5 ? -1 : 1) * 5.2;
+        const dir = Math.random() < 0.5 ? -1 : 1;
+        PL.evadeX = dir * 5.5;
         PL.evadeY = 3.1;
-        PL.shake = 1.05; // massive jaw-snap shockwave
+        PL.barrel = dir * Math.PI * 2;
+        PL.shake = 1.15;
+        PL.afterburner = 0.85;
       }
     }
-  } else {
-    ti.eyeMat.color.setHex(0xffee55);
   }
 
-  ti.x = env(ti.x, tX, dt, 0.35, 0.55);
-  ti.y = env(ti.y, tY, dt, 0.30, 0.55);
-  ti.z = env(ti.z, tZ, dt, 0.28, 0.65);
-  ti.root.position.set(ti.x, ti.y, ti.z);
-  ti.torso.rotation.set(torsoPitch, torsoYaw, torsoRoll);
-  ti.head.rotation.set(headPitch, headYaw, 0);
-  ti.jaw.rotation.x = jawOpen;
-  ti.arms.L.sh.rotation.set(shL[0], shL[1], shL[2]);
-  ti.arms.L.el.rotation.set(elL[0], elL[1], elL[2]);
-  ti.arms.R.sh.rotation.set(shR[0], shR[1], shR[2]);
-  ti.arms.R.el.rotation.set(elR[0], elR[1], elR[2]);
-  if (PL.titanRim) PL.titanRim.position.set(ti.x, ti.y + 34, ti.z + 18);
+  // Horror lighting, pulsing magma veins, glowing eyes & furnace mouth
+  const isDropAtk = ti.state === 'dropAssault';
+  const targetTerror = isDropAtk ? 1.0 : ti.state !== 'stalk' ? 0.65 : buildCreep * 0.55;
+  PL.terror = env(PL.terror || 0, targetTerror, dt, 0.12, 0.55);
+  const rage = clamp01(PL.terror + 0.35 * PL.dropFlash);
+  ti.muscleMat.emissiveIntensity = 0.38 + 0.55 * kick + 1.25 * rage;
+  ti.eyeMat.color.setHex(rage > 0.25 ? 0xff111e : 0xff3b1f);
+  ti.eyeHaloMat.opacity = 0.32 + 0.58 * rage + 0.2 * kick;
+  ti.throatMat.color.setHSL(0.03 + 0.03 * rage, 1.0, 0.14 + 0.42 * clamp01(jawOpen) * (0.45 + 0.55 * rage));
+  ti.mouthLight.intensity = clamp01((jawOpen - 0.18) / 0.85) * (3.5 + 9.0 * rage);
+  PL.scene.fog.color.copy(PL.baseFogCol).lerp(PL.terrorFogCol, 0.72 * rage);
+  PL.scene.fog.near = 55 - 16 * rage;
 
   // ---- Boeing 777 flight path + evasive maneuvers ----
-  if (X.drop && Math.abs(PL.barrel) < 0.1) PL.barrel = Math.PI * 2;
-  PL.evadeX *= Math.exp(-dt * 1.8);
-  PL.evadeY *= Math.exp(-dt * 1.6);
+  PL.evadeX *= Math.exp(-dt * 1.85);
+  PL.evadeY *= Math.exp(-dt * 1.65);
   const tx = Math.sin(now * 0.62) * 4.2 + PL.evadeX;
   const ty = 6.0 + Math.cos(now * 0.95) * 1.0 + 0.65 * kick + PL.evadeY;
   const prevX = PL.x, prevY = PL.y;
-  PL.x = env(PL.x, tx, dt, 0.28, 0.35);
-  PL.y = env(PL.y, ty, dt, 0.24, 0.35);
+  PL.x = env(PL.x, tx, dt, 0.24, 0.32);
+  PL.y = env(PL.y, ty, dt, 0.22, 0.32);
   const vx = (PL.x - prevX) / Math.max(0.001, dt);
   const vy = (PL.y - prevY) / Math.max(0.001, dt);
-  PL.roll = env(PL.roll, clampTo(-vx * 0.065, -0.75, 0.75), dt, 0.12, 0.22);
+  PL.roll = env(PL.roll, clampTo(-vx * 0.065, -0.82, 0.82), dt, 0.11, 0.20);
 
   let rollExtra = 0;
   if (Math.abs(PL.barrel) > 0.01) {
     const dir = Math.sign(PL.barrel);
-    const step = Math.min(Math.abs(PL.barrel), dt * 6.8);
+    const step = Math.min(Math.abs(PL.barrel), dt * 7.4);
     PL.barrel -= dir * step;
     rollExtra = PL.barrel;
   }
@@ -3967,25 +4402,98 @@ function drawPlane(dt, now) {
   p.position.set(PL.x, PL.y, 0);
   p.rotation.set(clampTo(vy * 0.045, -0.35, 0.45), -vx * 0.022, PL.roll + rollExtra);
 
-  // Spin GE90 fan blades + pulse exhaust heat & anti-collision beacon
-  PL.plane.fans.forEach(f => { f.rotation.z += dt * (22 + 18 * PL.hype); });
+  // Spin GE90 fan blades + flare afterburners during drops/evasions
+  PL.plane.fans.forEach(f => { f.rotation.z += dt * (22 + 18 * PL.hype + 20 * PL.afterburner); });
   PL.plane.exhausts.forEach(ex => {
-    const sc = 0.75 + 0.85 * kick + 0.35 * PL.hype;
-    ex.scale.set(1, sc, 1);
-    ex.material.opacity = 0.22 + 0.35 * kick;
+    const sc = 0.75 + 0.85 * kick + 0.35 * PL.hype + 1.15 * PL.afterburner;
+    ex.scale.set(1 + 0.25 * PL.afterburner, sc, 1 + 0.25 * PL.afterburner);
+    ex.material.opacity = 0.22 + 0.35 * kick + 0.38 * PL.afterburner;
   });
   const strobeOn = (now % 1.15) < 0.09;
   PL.plane.beaconMat.color.setHex(strobeOn ? 0xff3355 : 0x440812);
 
-  // ---- 3rd-person chase camera behind the 777 ----
-  PL.shake *= Math.exp(-dt * 4.5);
-  const shx = Math.sin(now * 41) * PL.shake * 0.48, shy = Math.cos(now * 47) * PL.shake * 0.38;
+  // ---- 3rd-person chase camera (pulls back & lifts slightly during attacks to frame both 777 & Titan) ----
+  PL.attackCam = env(PL.attackCam || 0, attackPresence, dt, 0.16, 0.45);
+  PL.shake *= Math.exp(-dt * 4.4);
+  const shx = Math.sin(now * 43) * PL.shake * 0.46, shy = Math.cos(now * 49) * PL.shake * 0.36;
   const c = PL.cam;
-  c.position.set(PL.x * 0.74 + shx, PL.y + 2.15 + shy, 9.2);
-  c.lookAt(PL.x * 0.85, PL.y + 0.55, -28);
-  c.rotation.z += PL.roll * 0.22 + Math.sin(now * 33) * PL.shake * 0.06;
-  c.fov = 50 + 10 * PL.hype + 5 * kick;
+  const camX = PL.x * (0.74 - 0.24 * PL.attackCam) + shx;
+  const camY = PL.y + 2.20 + 0.85 * PL.attackCam + shy;
+  const camZ = 9.4 + 2.5 * PL.attackCam;
+  const lookX = PL.x * (0.85 - 0.42 * PL.attackCam) + ti.x * 0.14 * PL.attackCam;
+  const lookY = PL.y + 0.75 + 2.35 * PL.attackCam;
+  const lookZ = -28;
+  c.position.set(camX, camY, camZ);
+  c.lookAt(lookX, lookY, lookZ);
+  c.rotation.z += PL.roll * 0.20 + Math.sin(now * 35) * PL.shake * 0.065;
+  c.fov = 52 + 8 * PL.hype + 4 * kick + 6 * PL.attackCam;
   c.updateProjectionMatrix();
+
+  // ---- Apply Titan pose + exact camera-frustum anti-clipping clamp ----
+  const posAtk = isDropAtk ? 0.09 : ti.state !== 'stalk' ? 0.18 : 0.35;
+  ti.x = env(ti.x, tX, dt, posAtk, 0.50);
+  ti.y = env(ti.y, tY, dt, posAtk, 0.50);
+  ti.z = env(ti.z, tZ, dt, posAtk, 0.55);
+  ti.torso.rotation.set(torsoPitch, torsoYaw, torsoRoll);
+  ti.head.rotation.set(headPitch, headYaw, Math.sin(now * 9) * 0.04 * rage);
+  ti.jaw.rotation.x = jawOpen;
+  ti.jawStraps.forEach(st => {
+    st.scale.y = 1 + jawOpen * 1.15;
+    st.position.y = -0.95 - jawOpen * 0.52;
+  });
+  ti.arms.L.sh.rotation.set(shL[0], shL[1], shL[2]);
+  ti.arms.L.el.rotation.set(elL[0], elL[1], elL[2]);
+  ti.arms.R.sh.rotation.set(shR[0], shR[1], shR[2]);
+  ti.arms.R.el.rotation.set(elR[0], elR[1], elR[2]);
+  ti.arms.L.slashMat.opacity = slashOpL;
+  ti.arms.R.slashMat.opacity = slashOpR;
+  ti.arms.L.fingers.forEach(({ fg, knuckle }, fi) => {
+    fg.rotation.x = 0.25 + clawCurlL * (0.55 + 0.06 * (fi % 2));
+    knuckle.rotation.x = clawCurlL * 0.72;
+  });
+  ti.arms.R.fingers.forEach(({ fg, knuckle }, fi) => {
+    fg.rotation.x = 0.25 + clawCurlR * (0.55 + 0.06 * (fi % 2));
+    knuckle.rotation.x = clawCurlR * 0.72;
+  });
+
+  // Guarantee the Titan never clips out of top/left/right of frame during any lunge or swipe
+  clampTitanToFrame(ti, c, lookX, lookY, lookZ);
+
+  if (PL.titanRim) {
+    PL.titanRim.position.set(ti.x, ti.y + 34, ti.z + 18);
+    PL.titanRim.intensity = 3.2 + 7.5 * rage + 6.0 * PL.dropFlash;
+    PL.titanRim.color.setHex(rage > 0.3 ? 0xff1830 : 0xff3355);
+  }
+
+  // Update scalding Titan steam & rising hell-embers around shoulders/mouth
+  const spawnRate = 0.28 + 0.65 * rage;
+  for (const sp of PL.steam) {
+    if (sp.life <= 0) {
+      if (Math.random() < spawnRate) {
+        const fromMouth = jawOpen > 0.35 && Math.random() < 0.45;
+        if (fromMouth) {
+          PL._v0.set(rand(-1.8, 1.8), -1.1, 4.2).applyMatrix4(ti.head.matrixWorld);
+        } else {
+          const side = Math.random() < 0.5 ? -1 : 1;
+          PL._v0.set(side * rand(3, 15), rand(11, 16), rand(-2, 3)).applyMatrix4(ti.torso.matrixWorld);
+        }
+        sp.x = PL._v0.x; sp.y = PL._v0.y; sp.z = PL._v0.z;
+        sp.vx = rand(-2.5, 2.5); sp.vy = rand(4.5, 11.5) * (1 + 0.6 * rage); sp.vz = rand(2.0, 9.0);
+        sp.maxLife = sp.life = rand(0.9, 1.9);
+        sp.sc = sp.isEmber ? rand(0.28, 0.65) : rand(1.3, 2.8);
+        sp.mesh.visible = true;
+      }
+      continue;
+    }
+    sp.life -= dt;
+    if (sp.life <= 0) { sp.mesh.visible = false; continue; }
+    sp.x += sp.vx * dt; sp.y += sp.vy * dt; sp.z += sp.vz * dt;
+    const u = 1 - sp.life / sp.maxLife;
+    const curSc = sp.isEmber ? sp.sc * (1 - 0.5 * u) : sp.sc * (0.7 + 1.4 * u);
+    sp.mesh.position.set(sp.x, sp.y, sp.z);
+    sp.mesh.scale.setScalar(curSc);
+    sp.mat.opacity = Math.sin(u * Math.PI) * (sp.isEmber ? (0.35 + 0.55 * rage) : (0.14 + 0.22 * rage));
+  }
 
   PL.r.render(PL.scene, c);
 }

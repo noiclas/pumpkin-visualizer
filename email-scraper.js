@@ -1,10 +1,11 @@
-// Built-in zero-dependency IMAP over TLS scraper for Visualizer 8 ("NIC VISUALIZER").
-// Polls INBOX for emails whose subject contains "NIC VISUALIZER", extracts attached/inline
-// images (1 character per image), and stores state on disk so characters persist across modes/restarts.
+// Built-in zero-dependency IMAP over TLS scraper for Visualizer 8 (Email Party).
+// Polls INBOX for emails whose subject is "." (text allowed),
+// extracts attached/inline images, and persists state across modes/restarts.
 const tls = require('tls');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { execFileSync } = require('child_process');
 
 function decodeMimeWords(str) {
   if (!str) return '';
@@ -31,6 +32,17 @@ function decodeQuotedPrintable(str) {
   return Buffer.from(bytes);
 }
 
+function decodePartBuffer(bodyBuf, cte) {
+  const enc = (cte || '').toLowerCase();
+  if (enc.includes('base64')) {
+    return Buffer.from(bodyBuf.toString('latin1').replace(/\s+/g, ''), 'base64');
+  }
+  if (enc.includes('quoted-printable')) {
+    return decodeQuotedPrintable(bodyBuf.toString('latin1'));
+  }
+  return bodyBuf;
+}
+
 function parseHeaders(headerStr) {
   const unfolded = headerStr.replace(/\r?\n[ \t]+/g, ' ');
   const headers = {};
@@ -41,20 +53,32 @@ function parseHeaders(headerStr) {
   return headers;
 }
 
-function extractImagesFromMime(rawBuf, out = []) {
+function extractFilenameExt(ct, cd) {
+  const combined = `${ct || ''}; ${cd || ''}`;
+  const m = combined.match(/(?:filename|name)\*?=(?:"([^"]+)"|([^;\r\n]+))/i);
+  if (!m) return '';
+  const raw = decodeMimeWords((m[1] || m[2] || '').trim().replace(/^UTF-8''/i, ''));
+  return path.extname(raw).toLowerCase();
+}
+
+// Walks a MIME tree and collects { imgs: [{ buf, ext }], plainText: string, htmlText: string }
+function inspectMimeMessage(rawBuf, acc = { imgs: [], plainText: '', htmlText: '' }) {
   const rawStr = rawBuf.toString('latin1');
   const sepMatch = rawStr.match(/\r?\n\r?\n/);
-  if (!sepMatch) return out;
+  if (!sepMatch) return acc;
   const headerPart = rawStr.slice(0, sepMatch.index);
   const bodyOffset = sepMatch.index + sepMatch[0].length;
   const bodyBuf = rawBuf.slice(bodyOffset);
   const headers = parseHeaders(headerPart);
   const ct = headers['content-type'] || 'text/plain';
+  const cd = headers['content-disposition'] || '';
   const ctLower = ct.toLowerCase();
+  const cdLower = cd.toLowerCase();
+  const cte = headers['content-transfer-encoding'] || '';
 
   if (ctLower.startsWith('multipart/')) {
     const bMatch = ct.match(/boundary=(?:"([^"]+)"|([^;\s]+))/i);
-    if (!bMatch) return out;
+    if (!bMatch) return acc;
     const boundary = '--' + (bMatch[1] || bMatch[2]);
     const bodyLatin = bodyBuf.toString('latin1');
     const parts = bodyLatin.split(boundary);
@@ -62,31 +86,33 @@ function extractImagesFromMime(rawBuf, out = []) {
       let p = parts[i];
       if (p.startsWith('--')) break; // closing boundary
       p = p.replace(/^\r?\n/, '').replace(/\r?\n$/, '');
-      if (p.length > 0) extractImagesFromMime(Buffer.from(p, 'latin1'), out);
+      if (p.length > 0) inspectMimeMessage(Buffer.from(p, 'latin1'), acc);
     }
-  } else if (ctLower.startsWith('image/')) {
-    const sub = ctLower.split(';')[0].split('/')[1]?.trim() || 'png';
-    const extMap = { jpeg: '.jpg', jpg: '.jpg', png: '.png', gif: '.gif', webp: '.webp', bmp: '.bmp' };
-    const ext = extMap[sub] || '.png';
-    const cte = (headers['content-transfer-encoding'] || '').toLowerCase();
-    let imgBuf;
-    if (cte.includes('base64')) {
-      imgBuf = Buffer.from(bodyBuf.toString('latin1').replace(/\s+/g, ''), 'base64');
-    } else if (cte.includes('quoted-printable')) {
-      imgBuf = decodeQuotedPrintable(bodyBuf.toString('latin1'));
-    } else {
-      imgBuf = bodyBuf;
-    }
-    if (imgBuf && imgBuf.length > 128) out.push({ buf: imgBuf, ext });
+    return acc;
   }
-  return out;
+
+  const extMap = {
+    jpeg: '.jpg', jpg: '.jpg', png: '.png', gif: '.gif',
+    webp: '.webp', bmp: '.bmp', heic: '.heic', heif: '.heif',
+  };
+  const fileExt = extractFilenameExt(ct, cd);
+  const isOctetImage = ctLower.startsWith('application/octet-stream') &&
+    ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.heic', '.heif'].includes(fileExt);
+
+  if (ctLower.startsWith('image/') || isOctetImage) {
+    const sub = ctLower.startsWith('image/') ? (ctLower.split(';')[0].split('/')[1]?.trim() || 'png') : '';
+    const ext = extMap[sub] || fileExt || '.png';
+    const imgBuf = decodePartBuffer(bodyBuf, cte);
+    if (imgBuf && imgBuf.length > 512) acc.imgs.push({ buf: imgBuf, ext });
+  }
+  return acc;
 }
 
 function imapQuote(s) {
   return '"' + String(s || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
 }
 
-function fetchImapSubjectImages({ host, port = 993, user, pass, subject = 'NIC VISUALIZER', seenUids = new Set() }) {
+function fetchImapSingleImageEmails({ host, port = 993, user, pass, seenUids = new Set() }) {
   return new Promise((resolve, reject) => {
     const socket = tls.connect({ host, port, servername: host, rejectUnauthorized: true });
     let buf = Buffer.alloc(0);
@@ -94,12 +120,12 @@ function fetchImapSubjectImages({ host, port = 993, user, pass, subject = 'NIC V
     let closed = false;
     const timer = setTimeout(() => {
       if (!closed) { closed = true; socket.destroy(); reject(new Error('IMAP timeout')); }
-    }, 20000);
+    }, 30000);
 
     const checkBuf = () => {
       if (!waiter) return;
-      const s = buf.toString('latin1');
       if (waiter.greeting) {
+        const s = buf.toString('latin1');
         const idx = s.indexOf('\r\n');
         if (idx !== -1) {
           const line = s.slice(0, idx);
@@ -109,16 +135,19 @@ function fetchImapSubjectImages({ host, port = 993, user, pass, subject = 'NIC V
         }
         return;
       }
+      // Check tail slice first so multi-megabyte photo attachments don't re-scan the whole buffer per packet
+      const tailOffset = Math.max(0, buf.length - 1024);
+      const tailStr = buf.slice(tailOffset).toString('latin1');
       const re = new RegExp(`(?:^|\\r\\n)${waiter.tag} (OK|NO|BAD) [^\\r\\n]*\\r\\n`);
-      const m = re.exec(s);
+      const m = re.exec(tailStr);
       if (m) {
-        const endIdx = m.index + m[0].length;
+        const endIdx = tailOffset + m.index + m[0].length;
         const chunk = buf.slice(0, endIdx);
         buf = buf.slice(endIdx);
         const status = m[1];
         const w = waiter; waiter = null;
         if (status === 'OK') w.resolve(chunk);
-        else w.reject(new Error(`IMAP ${w.tag} ${status}`));
+        else w.reject(new Error(`IMAP ${m[0].trim()}`));
       }
     };
 
@@ -140,37 +169,47 @@ function fetchImapSubjectImages({ host, port = 993, user, pass, subject = 'NIC V
         await waitGreeting();
         await sendCmd(`LOGIN ${imapQuote(user)} ${imapQuote(pass)}`);
         await sendCmd('SELECT INBOX');
-        const searchRes = (await sendCmd(`UID SEARCH SUBJECT ${imapQuote(subject)}`)).toString('latin1');
-        const uids = [];
+        const searchRes = (await sendCmd('UID SEARCH ALL')).toString('latin1');
+        const unseenUids = [];
         for (const line of searchRes.split(/\r?\n/)) {
           if (line.startsWith('* SEARCH')) {
             for (const tok of line.slice(8).trim().split(/\s+/)) {
-              if (/^\d+$/.test(tok) && !seenUids.has(tok)) uids.push(tok);
+              if (/^\d+$/.test(tok) && !seenUids.has(tok)) unseenUids.push(tok);
             }
           }
         }
-        const results = [];
-        for (const uid of uids.slice(-25)) {
+        // Only download up to the 35 newest unseen messages; mark older unseen ones skipped
+        const skippedOldUids = unseenUids.length > 35 ? unseenUids.slice(0, -35) : [];
+        const toInspect = unseenUids.slice(-35);
+        const checkedUids = [...skippedOldUids];
+        const matched = [];
+
+        for (const uid of toInspect) {
           const fetchBuf = await sendCmd(`UID FETCH ${uid} (BODY.PEEK[])`);
-          const fetchStr = fetchBuf.toString('latin1');
-          const litMatch = fetchStr.match(/\{(\d+)\}\r\n/);
+          checkedUids.push(uid);
+          const headProbe = fetchBuf.slice(0, Math.min(fetchBuf.length, 512)).toString('latin1');
+          const litMatch = headProbe.match(/\{(\d+)\}\r\n/);
           if (!litMatch) continue;
           const byteLen = parseInt(litMatch[1], 10);
           const start = litMatch.index + litMatch[0].length;
           const msgBuf = fetchBuf.slice(start, start + byteLen);
-          // Verify decoded Subject contains NIC VISUALIZER (case-insensitive)
+
           const hEnd = msgBuf.toString('latin1').indexOf('\r\n\r\n');
           const hdrs = hEnd > 0 ? parseHeaders(msgBuf.slice(0, hEnd).toString('latin1')) : {};
-          const subj = decodeMimeWords(hdrs['subject'] || '');
-          if (!subj.toLowerCase().includes(subject.toLowerCase())) continue;
-          const from = decodeMimeWords(hdrs['from'] || '');
-          const imgs = extractImagesFromMime(msgBuf);
-          results.push({ uid, from, subj, imgs });
+          const subj = decodeMimeWords(hdrs['subject'] || '').trim();
+          if (subj !== '.') continue;
+          const rawFrom = decodeMimeWords(hdrs['from'] || '');
+          const cleanFrom = rawFrom.replace(/<[^>]*>/g, '').replace(/\S+@\S+/g, '').replace(/^["'\s]+|["'\s]+$/g, '') || 'Guest';
+
+          const parsed = inspectMimeMessage(msgBuf);
+          if (parsed.imgs.length > 0) {
+            matched.push({ uid, from: cleanFrom, imgs: parsed.imgs });
+          }
         }
         try { await sendCmd('LOGOUT'); } catch {}
         clearTimeout(timer);
         socket.end();
-        resolve(results);
+        resolve({ matched, checkedUids, totalUnseen: unseenUids.length });
       } catch (err) {
         clearTimeout(timer);
         try { socket.destroy(); } catch {}
@@ -178,6 +217,24 @@ function fetchImapSubjectImages({ host, port = 993, user, pass, subject = 'NIC V
       }
     })();
   });
+}
+
+function writePartyImage(inboxDir, baseId, img) {
+  let ext = img.ext || '.png';
+  let file = `${baseId}${ext}`;
+  let fullPath = path.join(inboxDir, file);
+  fs.writeFileSync(fullPath, img.buf);
+  // Convert iPhone HEIC/HEIF attachments to PNG on macOS so WebGL textures load cleanly
+  if ((ext === '.heic' || ext === '.heif') && process.platform === 'darwin') {
+    const pngFile = `${baseId}.png`;
+    const pngPath = path.join(inboxDir, pngFile);
+    try {
+      execFileSync('/usr/bin/sips', ['-s', 'format', 'png', fullPath, '--out', pngPath], { stdio: 'ignore' });
+      try { fs.unlinkSync(fullPath); } catch {}
+      return pngFile;
+    } catch {}
+  }
+  return file;
 }
 
 function createPartyScraper({ inboxDir, stateFile, configFile }) {
@@ -194,18 +251,30 @@ function createPartyScraper({ inboxDir, stateFile, configFile }) {
   };
 
   // State: members = [{ id, file, from, ts }], seenUids = [...], ignoredFiles = [...]
-  const state = Object.assign({ members: [], seenUids: [], ignoredFiles: [] }, loadJson(stateFile, {}));
-  // Drop any member whose file no longer exists on disk
+  const FILTER_VERSION = 3;
+  const state = Object.assign({ members: [], seenUids: [], ignoredFiles: [], filterVersion: 0 }, loadJson(stateFile, {}));
   state.members = state.members.filter(m => fs.existsSync(path.join(inboxDir, m.file)));
+  if (state.filterVersion !== FILTER_VERSION) {
+    state.seenUids = []; // re-check recent emails under the new subject "." (text allowed) rule
+    state.filterVersion = FILTER_VERSION;
+  }
+
+  const localConfigFile = path.join(__dirname, '.party-imap.json');
+  const normalizePass = (host, pw) => {
+    const s = String(pw || '');
+    return /gmail\.com$/i.test(String(host || '').trim()) ? s.replace(/\s+/g, '') : s;
+  };
+  const mtimeOf = (p) => { try { return fs.statSync(p).mtimeMs; } catch { return 0; } };
 
   const getConfig = () => {
-    const saved = loadJson(configFile, {});
-    return {
-      host: saved.host || process.env.IMAP_HOST || 'imap.gmail.com',
-      port: Number(saved.port || process.env.IMAP_PORT || 993),
-      user: saved.user || process.env.IMAP_USER || '',
-      pass: saved.pass || process.env.IMAP_PASS || '',
-    };
+    const localNewer = mtimeOf(localConfigFile) >= mtimeOf(configFile);
+    const a = localNewer ? loadJson(localConfigFile, {}) : loadJson(configFile, {});
+    const b = localNewer ? loadJson(configFile, {}) : loadJson(localConfigFile, {});
+    const host = (a.host || b.host || process.env.IMAP_HOST || 'imap.gmail.com').trim();
+    const port = Number(a.port || b.port || process.env.IMAP_PORT || 993);
+    const user = (a.user || b.user || process.env.IMAP_USER || '').trim();
+    const rawPass = a.pass || b.pass || process.env.IMAP_PASS || '';
+    return { host, port, user, pass: normalizePass(host, rawPass) };
   };
 
   let status = 'idle';
@@ -238,23 +307,25 @@ function createPartyScraper({ inboxDir, stateFile, configFile }) {
     polling = true;
     try {
       const seenSet = new Set(state.seenUids.map(String));
-      const emails = await fetchImapSubjectImages({
-        host: cfg.host, port: cfg.port, user: cfg.user, pass: cfg.pass,
-        subject: 'NIC VISUALIZER', seenUids: seenSet,
+      const { matched, checkedUids } = await fetchImapSingleImageEmails({
+        host: cfg.host, port: cfg.port, user: cfg.user, pass: cfg.pass, seenUids: seenSet,
       });
-      let changed = false;
-      for (const em of emails) {
-        state.seenUids.push(String(em.uid));
-        em.imgs.forEach((im, idx) => {
-          const id = `uid_${em.uid}_${idx}`;
-          const file = `${id}${im.ext}`;
-          fs.writeFileSync(path.join(inboxDir, file), im.buf);
-          state.members.push({ id, file, from: em.from || '', ts: Date.now() });
-        });
-        changed = true;
+      if (checkedUids.length > 0) {
+        const existingIds = new Set(state.members.map(m => m.id));
+        for (const u of checkedUids) seenSet.add(String(u));
+        state.seenUids = [...seenSet];
+        for (const em of matched) {
+          em.imgs.forEach((im, idx) => {
+            const id = `uid_${em.uid}_${idx}`;
+            if (existingIds.has(id)) return;
+            const file = writePartyImage(inboxDir, id, im);
+            state.members.push({ id, file, from: em.from || '', ts: Date.now() });
+            existingIds.add(id);
+          });
+        }
+        saveJson(stateFile, state);
       }
-      if (changed) saveJson(stateFile, state);
-      status = 'connected · watching INBOX';
+      status = 'connected · watching INBOX (subject ".")';
       lastError = '';
     } catch (e) {
       status = 'IMAP error';
@@ -281,14 +352,17 @@ function createPartyScraper({ inboxDir, stateFile, configFile }) {
       };
     },
     saveConfig: (cfg) => {
-      const cur = loadJson(configFile, {});
+      const cur = Object.assign({}, loadJson(localConfigFile, {}), loadJson(configFile, {}));
+      const host = (cfg.host ?? cur.host ?? 'imap.gmail.com').trim();
+      const rawPass = cfg.pass !== undefined && cfg.pass !== '' ? cfg.pass : (cur.pass || '');
       const next = {
-        host: (cfg.host ?? cur.host ?? 'imap.gmail.com').trim(),
+        host,
         port: Number(cfg.port || cur.port || 993),
         user: (cfg.user ?? cur.user ?? '').trim(),
-        pass: cfg.pass !== undefined && cfg.pass !== '' ? cfg.pass : (cur.pass || ''),
+        pass: normalizePass(host, rawPass),
       };
       saveJson(configFile, next);
+      saveJson(localConfigFile, next);
       pollOnce();
       return { ok: true };
     },
@@ -316,4 +390,28 @@ function createPartyScraper({ inboxDir, stateFile, configFile }) {
   };
 }
 
-module.exports = { createPartyScraper };
+if (require.main === module && process.argv.includes('--test')) {
+  const localCfg = (() => {
+    try { return JSON.parse(fs.readFileSync(path.join(__dirname, '.party-imap.json'), 'utf8')); } catch { return {}; }
+  })();
+  const host = (localCfg.host || process.env.IMAP_HOST || 'imap.gmail.com').trim();
+  const port = Number(localCfg.port || process.env.IMAP_PORT || 993);
+  const user = (localCfg.user || process.env.IMAP_USER || '').trim();
+  const rawPass = localCfg.pass || process.env.IMAP_PASS || '';
+  const pass = /gmail\.com$/i.test(host) ? rawPass.replace(/\s+/g, '') : rawPass;
+  if (!user || !pass) {
+    console.error('Missing credentials in .party-imap.json or IMAP_USER / IMAP_PASS');
+    process.exit(1);
+  }
+  fetchImapSingleImageEmails({ host, port, user, pass, seenUids: new Set() })
+    .then(res => {
+      const imgCount = res.matched.reduce((n, m) => n + m.imgs.length, 0);
+      console.log(`IMAP connected OK (${user} @ ${host}:${port}) — inspected ${res.checkedUids.length} message(s), matched ${res.matched.length} email(s) with subject "." (${imgCount} image(s)).`);
+    })
+    .catch(err => {
+      console.error('IMAP connection failed:', err.message || err);
+      process.exit(1);
+    });
+}
+
+module.exports = { createPartyScraper, fetchImapSingleImageEmails };
