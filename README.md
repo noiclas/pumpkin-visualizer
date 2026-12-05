@@ -1,6 +1,6 @@
 # Pumpkin Visualizer
 
-A live-audio music visualizer that runs locally as a macOS Electron desktop app (and can also be served on the web at `/visualizer`). It listens to a live audio input—such as **BlackHole 2ch** carrying your Mac's system audio, rekordbox, or Serato—tracks beats, tempo, relative song energy, breakdowns, drops, drones, and vocals in real time, and drives 9 visualizers (`1`–`9`).
+A live-audio music visualizer that runs locally as a macOS Electron desktop app (and can also be served on the web at `/visualizer`). It listens to a live audio input—such as **BlackHole 2ch** carrying your Mac's system audio, rekordbox, or Serato—tracks beats, tempo, relative song energy, breakdowns, drops, drones, and vocals in real time, and drives 10 visualizers (`0`–`9`).
 
 Everything runs offline in the desktop app (`three.js` and `butterchurn` are bundled in `renderer/vendor/`).
 
@@ -22,10 +22,11 @@ Allow microphone access on first launch so the app can read your audio input dev
 3. Set that Multi-Output Device as your Mac's sound output.
 4. In the app, click **Scan devices**, pick **BlackHole 2ch**, then click **Start** (or click **Demo beat** to test with a built-in synth/vocal/drop loop).
 
-## Visualizers (`1`–`9`)
+## Visualizers (`0`–`9`)
 
 | Key | Visualizer | Description |
 |---|---|---|
+| `0` | **Hypnotoad + Kraken storm (3D)** | Glowing Hypnotoad Moon in the storm sky with tightly masked MilkDrop 2 presets inside his pupils (`N`/`P` cycles presets), beat-synced forked lightning, off-screen Pirate galleons crewed by cyclops pumpkin-headed pirates (some wearing an eyepatch over their single eye) vs. Government Pirate-Hunter frigates trading cannonballs and sinking each other, a prowling ship-chasing tentacle, a colossal front-facing Kraken that hoists ships high overhead and drops them down into its gaping mouth, and an occasional Captain's ship's-wheel POV camera (`Space` cycles POV, `O` returns to wide view). |
 | `1` | **Beat calibration** | Beat flash dot, live BPM & lock/hold status, onset-vs-threshold scrolling trace, and 6-band live spectrum meters. |
 | `2` | **Spectrum analyzer** | Oscilloscope waveform, 96-bar log-frequency spectrum with peak holds, and band level meters. |
 | `3` | **Pumpkin painter** | Persistent canvas where a spinning/bouncing pumpkin stamps and splatters paint on beats and drops (`C` clears). |

@@ -8,7 +8,9 @@
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
   :root { --vx: 0px; }
   canvas { display: block; position: fixed; top: 0; left: var(--vx); width: calc(100vw - var(--vx)); height: 100vh; cursor: none; }
-  #gl, #md, #gl2, #gl3, #gl4, #gl5 { display: none; }
+  #gl0, #toadFg, #gl, #md, #gl2, #gl3, #gl4, #gl5 { display: none; }
+  #gl0 { z-index: 1; }
+  #toadFg { z-index: 2; pointer-events: none; }
   #gl3, #gl5 { image-rendering: pixelated; }
   #mdlabel { position: fixed; left: calc(var(--vx) + 12px); top: 10px; z-index: 4; font: 12px ui-monospace, Menlo, monospace; color: #fff;
              background: rgba(0,0,0,.62); padding: 4px 8px; opacity: 0; transition: opacity .35s; pointer-events: none; }
@@ -94,6 +96,8 @@
 <canvas id="gl3"></canvas>
 <canvas id="gl4"></canvas>
 <canvas id="gl5"></canvas>
+<canvas id="gl0"></canvas>
+<canvas id="toadFg"></canvas>
 <div id="mdlabel"></div>
 <div id="eptoast"><span class="ep-ico">✉<i class="ep-dot"></i></span><div><div>NEW MAIL — PARTY INVITE</div><div class="ep-sub" id="eptoastSub">New party guest!</div></div></div>
 
@@ -109,6 +113,7 @@
       <div id="devinfo"></div>
       <label for="mode" style="display:block;margin-top:10px">Visualizer</label>
       <select id="mode">
+        <option value="toad">0 — Hypnotoad + Kraken storm (3D)</option>
         <option value="calibrate">1 — Beat calibration (flash)</option>
         <option value="spectrum">2 — Spectrum analyzer</option>
         <option value="pumpkin">3 — Pumpkin painter</option>
@@ -119,11 +124,11 @@
         <option value="party">8 — Email Party (subject ".")</option>
         <option value="plane">9 — Boeing 777 + Titan (3D)</option>
       </select>
-      <div class="keys">1  beat dot      2  spectrum       3  pumpkin
-4  head-banger   5  MilkDrop       6  MD + guy
-7  PS2 crowd     8  email party    9  777 + Titan
-N / P  next / prev MilkDrop   L  toggle MD title
-Space / O / ←→  follow Mii / orbit (modes 7 & 8)
+      <div class="keys">0  toad+kraken   1  beat dot       2  spectrum
+3  pumpkin       4  head-banger    5  MilkDrop
+6  MD + guy      7  PS2 crowd      8  email party
+9  777 + Titan   N / P  next/prev MD   L  MD title
+Space / O  captain POV (0) · follow/orbit (7 & 8)
 ⌫  delete last Mii (mode 8)   X  wipe party (mode 8)
 B / T  control board          F  fullscreen
 H  hide/show HUD              C  clear  Esc  setup</div>
@@ -822,7 +827,7 @@ const mapValue = k => { const w = MAP[k]; let v = w[0]; for (let i = 0; i < 6; i
 // ---- 4. Other per-mode settings ----
 const TUNE_DEFS = [
   ['Head-banger (modes 4 & 6)'],
-  ['nod',    'Max head nod (degrees, hard limit)', 10, 70, 1, 38],
+  ['nod',    'Max head nod (degrees, hard limit)', 10, 70, 1, 32],
   ['drive',  'Scene energy (lights/fire, mode 4)', 0.3, 3, 0.05, 1],
   ['Floating guy (mode 6)'],
   ['fSize',  'Size',                              0.4, 2, 0.05, 1],
@@ -839,18 +844,31 @@ const TUNE_DEFS = [
 const TUNE = defaultsOf(TUNE_DEFS);
 
 // ---- save / load (desktop app → settings.json on disk; browser → localStorage) ----
-const STORE_KEY = 'viz-settings-v2';
-function settingsSnapshot() { return { version: 2, beat: BEATP, bands: BANDS, bandGlobal: BANDG, map: MAP, tune: TUNE }; }
+// Version 3 makes the improved beat-tracking defaults (BEATP_DEFS) active out of the box without stale v2 overrides.
+const STORE_KEY = 'viz-settings-v3';
+function settingsSnapshot() { return { version: 3, beat: BEATP, bands: BANDS, bandGlobal: BANDG, map: MAP, tune: TUNE }; }
 function applySettings(s) {
-  if (!s || s.version !== 2) return;
-  Object.assign(BEATP, s.beat || {}); Object.assign(TUNE, s.tune || {}); Object.assign(BANDG, s.bandGlobal || {});
+  if (!s) return;
+  if (s.version === 2) {
+    // Migrate non-beat user band/mapping tweaks while keeping updated v3 beat-detection & anti-squash defaults
+    Object.assign(BANDG, s.bandGlobal || {});
+    (s.bands || []).forEach((b, i) => { if (BANDS[i]) Object.assign(BANDS[i], b); });
+    for (const k in (s.map || {})) if (MAP[k]) s.map[k].forEach((v, i) => { MAP[k][i] = v; });
+    setTimeout(() => saveSettings(), 50);
+    return;
+  }
+  if (s.version !== 3) return;
+  for (const [k] of BEATP_DEFS) if (s.beat && k in s.beat) BEATP[k] = s.beat[k];
+  for (const d of TUNE_DEFS) if (d.length > 1 && s.tune && d[0] in s.tune) TUNE[d[0]] = s.tune[d[0]];
+  Object.assign(BANDG, s.bandGlobal || {});
   (s.bands || []).forEach((b, i) => { if (BANDS[i]) Object.assign(BANDS[i], b); });
   for (const k in (s.map || {})) if (MAP[k]) s.map[k].forEach((v, i) => { MAP[k][i] = v; });
 }
 function loadSettings() {
   try {
     if (window.vizApp) return applySettings(window.vizApp.loadSettings());
-    applySettings(JSON.parse(localStorage.getItem(STORE_KEY) || 'null'));
+    const raw = localStorage.getItem(STORE_KEY) || localStorage.getItem('viz-settings-v2') || 'null';
+    applySettings(JSON.parse(raw));
   } catch (e) { console.warn('settings not loaded', e); }
 }
 let saveTimer = 0;
@@ -943,7 +961,7 @@ function buildBoard() {
     <span class="bd-btns"><button id="bdReset">Reset all</button><button id="bdCopy">Copy JSON</button><button id="bdPaste">Paste JSON</button><button id="bdClose">B ✕</button></span>`;
   el.appendChild(head);
   const modes = document.createElement('div'); modes.className = 'bd-modes';
-  [['calibrate', '1 Beat'], ['spectrum', '2 Spectrum'], ['pumpkin', '3 Painter'], ['headbang', '4 Head-banger'], ['milkdrop', '5 MilkDrop'], ['mdguy', '6 MilkDrop+guy'], ['findmii', '7 PS2 Crowd'], ['party', '8 Party'], ['plane', '9 Plane']]
+  [['toad', '0 Toad+Kraken'], ['calibrate', '1 Beat'], ['spectrum', '2 Spectrum'], ['pumpkin', '3 Painter'], ['headbang', '4 Head-banger'], ['milkdrop', '5 MilkDrop'], ['mdguy', '6 MilkDrop+guy'], ['findmii', '7 PS2 Crowd'], ['party', '8 Party'], ['plane', '9 Plane']]
     .forEach(([m, l]) => { const b = document.createElement('button'); b.textContent = l; b.dataset.mode = m; b.onclick = () => setMode(m); modes.appendChild(b); });
   el.appendChild(modes);
   const status = document.createElement('div'); status.id = 'bdStatus'; status.className = 'bd-status'; el.appendChild(status);
@@ -1610,11 +1628,10 @@ function poseGuy(g, dt, now, hype, bd) {
   S.tilt = env(S.tilt, tTilt, dt, 0.035, 0.065);
   S.yaw  = env(S.yaw, tYaw, dt, 0.035, 0.065);
   g.neck.rotation.set(S.nod, S.yaw, S.tilt);
-  // subtle vocal squash & stretch on the pumpkin head
-  const sing = X.voiceEnv * 0.06 * calm;
-  g.head.scale.set(1 - 0.4 * sing, 1 + sing, 1 - 0.4 * sing);
-  // upper body with counter-sway (capped so torso + neck together can't flip him)
-  const tTorsoX = 0.05 + Math.min(0.4, (M.bodyBang || 0) * DEG * p * calm * on);
+  // keep the pumpkin head strictly rigid so it never stretches or squashes on headbangs/vocals
+  g.head.scale.set(1, 1, 1);
+  // upper body with counter-sway (capped so torso + neck together keep the face readable)
+  const tTorsoX = 0.04 + Math.min(0.28, (M.bodyBang || 0) * DEG * p * calm * on);
   const tTorsoZ = -S.tilt * 0.35;
   S.torsoX = env(S.torsoX, tTorsoX, dt, 0.028, 0.065);
   S.torsoZ = env(S.torsoZ, tTorsoZ, dt, 0.045, 0.075);
@@ -1628,8 +1645,12 @@ function poseGuy(g, dt, now, hype, bd) {
   const energy = clamp01(0.45 * relEnergy * (0.6 + 0.4 * rawEnergy));
   const tBounce = (0.02 + 0.07 * energy) * p * on;
   S.bounce = env(S.bounce, tBounce, dt, 0.025, 0.06);
-  g.hips.position.y = 1.3 - S.bounce;
-  g.legs.scale.y = (1.3 - S.bounce) / 1.3;                                         // feet stay planted on y = 0
+  const hipShift = 0.28 * S.torsoX;
+  const legLen = 1.3 - S.bounce;
+  g.legs.rotation.x = -hipShift;
+  g.hips.position.y = legLen * Math.cos(hipShift);
+  g.hips.position.z = -legLen * Math.sin(hipShift);                                // counterbalance forward nod so head doesn't lunge at lens
+  g.legs.scale.y = legLen / 1.3;                                                   // feet stay planted on y = 0
   // fist goes up only when energy surges well above this song's own running baseline (with hysteresis)
   const wantFist = g.fistLatch ? (relEnergy > 1.12 && rawEnergy > 0.55) : (relEnergy > 1.32 && rawEnergy > 0.65);
   g.fistLatch = wantFist && !bd && F.level > 0.03;
@@ -1664,9 +1685,9 @@ async function initHeadbang() {
   skyTex.mapping = T.EquirectangularReflectionMapping;
   scene.background = skyTex;
   scene.environment = skyTex;   // makes all chrome surfaces gleam with pink/cyan/lavender reflections
-  scene.fog = new T.Fog(0x7d3bb5, 28, 85);
-  const cam = new T.PerspectiveCamera(45, W / H, 0.1, 120);
-  Object.assign(HB, { r, scene, cam, camZ: 8.8 });
+  scene.fog = new T.Fog(0x7d3bb5, 35, 95);
+  const cam = new T.PerspectiveCamera(26, W / H, 0.1, 150);
+  Object.assign(HB, { r, scene, cam, camZ: 15.6 });
   addEventListener('resize', () => { r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); });
 
   const mat = (c, o = {}) => new T.MeshStandardMaterial({ color: c, roughness: 0.75, ...o });
@@ -1909,7 +1930,7 @@ function drawHeadbang(dt, now) {
 
   // ---- camera: smooth cinematic glide, punchy drop shake, zero per-beat jitter ----
   HB.shake *= Math.exp(-dt * 5);
-  HB.camZ = env(HB.camZ || 8.8, 8.8 - 0.5 * hype - 1.4 * X.build, dt, 0.8, 1.2);
+  HB.camZ = env(HB.camZ || 15.6, 15.6 - 0.65 * hype - 1.6 * X.build, dt, 0.8, 1.2);
   const c = HB.cam;
   const shx = Math.sin(now * 38) * HB.shake * 0.55, shy = Math.cos(now * 43) * HB.shake * 0.45;
   c.position.set(Math.sin(now * 0.18) * 0.65 + shx, 2.55 + shy, HB.camZ);
@@ -1958,6 +1979,9 @@ function updateMdLabelText() {
   if (MODE === 'plane' && PL.presetName) {
     const pk = MD.rawNames.length ? MD.rawNames.indexOf(PL.presetName) + 1 : 16;
     mdLabel.textContent = `#${pk}/${MD.rawNames.length || '?'}  ${PL.presetName}`;
+  } else if (MODE === 'toad' && KR.presetName) {
+    const pk = MD.rawNames.length ? MD.rawNames.indexOf(KR.presetName) + 1 : (KR.presetIdx + 1);
+    mdLabel.textContent = `#${pk}/${MD.names.length || '?'}  ${KR.presetName}`;
   } else if (MD.names.length) {
     const name = MD.names[MD.idx];
     const pk = MD.rawNames.indexOf(name) + 1;
@@ -1968,7 +1992,7 @@ function updateMdLabelText() {
 function toggleMdTitle() {
   MD.pinTitle = !MD.pinTitle;
   clearTimeout(MD.labelTimer);
-  if (MD.pinTitle && (MD_MODES.includes(MODE) || MODE === 'plane')) {
+  if (MD.pinTitle && (MD_MODES.includes(MODE) || MODE === 'plane' || MODE === 'toad')) {
     updateMdLabelText();
     mdLabel.style.opacity = 1;
   } else {
@@ -2028,7 +2052,7 @@ async function initFloatGuy() {
   scene.add(new T.HemisphereLight(0xffffff, 0x445066, 2.0));
   const key = new T.DirectionalLight(0xffffff, 2.2); key.position.set(2, 4, 6); scene.add(key);
   const rim = new T.DirectionalLight(0x88ccff, 1.6); rim.position.set(-3, 2, -5); scene.add(rim);
-  const cam = new T.PerspectiveCamera(40, W / H, 0.1, 100); cam.position.set(0, 0, 20); cam.lookAt(0, 0, 0);
+  const cam = new T.PerspectiveCamera(28, W / H, 0.1, 120); cam.position.set(0, 0, 29); cam.lookAt(0, 0, 0);
   addEventListener('resize', () => { r.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); });
   const guy = buildGuy(T, tex);
   guy.root.position.y = -2;                     // centre his body on the holder's origin
@@ -2305,7 +2329,7 @@ function buildBlockyMii(T, faceItem, idx) {
 
   const states = ['walk', 'idle', 'dance', 'spin', 'jump', 'tpose', 'sprint', 'flop', 'moonwalk'];
   return {
-    root, body, torso, head, legs, arms, baseScale, chonk, headTopLocal,
+    root, body, torso, head, legs, arms, baseScale, chonk, headTopLocal, isPumpkin: !!faceItem.isPumpkin,
     x: rand(-10, 10), z: rand(-9, 9), y: 0, vy: 0, yaw: rand(0, Math.PI * 2),
     tx: rand(-10, 10), tz: rand(-9, 9),
     state: states[idx % states.length], timer: rand(0.6, 3.5), phase: rand(0, 6.28),
@@ -2688,8 +2712,8 @@ function drawFindMii(dt, now) {
     }
 
     // Vocal head squash + kick size glitch
-    const hSquash = 1 + 0.35 * X.voiceEnv * (0.5 + fried);
-    m.head.scale.set(1 / Math.sqrt(hSquash), hSquash, 1 / Math.sqrt(hSquash));
+    if (m.isPumpkin) m.head.scale.set(1, 1, 1);
+    else { const hSquash = 1 + 0.35 * X.voiceEnv * (0.5 + fried); m.head.scale.set(1 / Math.sqrt(hSquash), hSquash, 1 / Math.sqrt(hSquash)); }
     if (fried > 0.6 && F.beat && Math.random() < 0.08) m.giant = m.giant > 1.2 ? 0.55 : 1.75;
     else m.giant = env(m.giant, 1, dt, 0.5, 0.8);
     const sc = m.baseScale * m.giant;
@@ -3334,8 +3358,8 @@ function drawParty(dt, now) {
       m.arms.forEach(a => a.sh.rotation.set(-2.5, 0, 0.4 * a.s));
     }
 
-    const hSquash = 1 + 0.35 * X.voiceEnv * (0.5 + fried);
-    m.head.scale.set(1 / Math.sqrt(hSquash), hSquash, 1 / Math.sqrt(hSquash));
+    if (m.isPumpkin) m.head.scale.set(1, 1, 1);
+    else { const hSquash = 1 + 0.35 * X.voiceEnv * (0.5 + fried); m.head.scale.set(1 / Math.sqrt(hSquash), hSquash, 1 / Math.sqrt(hSquash)); }
     if (fried > 0.6 && F.beat && Math.random() < 0.08) m.giant = m.giant > 1.2 ? 0.55 : 1.75;
     else m.giant = env(m.giant, 1, dt, 0.5, 0.8);
     const sc = m.baseScale * m.giant;
@@ -4586,6 +4610,1490 @@ function drawPlane(dt, now) {
 }
 
 /* =================================================================
+   0: HYPNOTOAD MOON (MILKDROP PUPILS) + PIRATE VS NAVY + GIANT KRAKEN
+   ================================================================= */
+const glc0 = document.getElementById('gl0');
+const toadFg = document.getElementById('toadFg');
+const TOAD_SRC = ASSET_BASE + 'toad.png';
+const TOAD_W = 839, TOAD_H = 640;
+// Verified zero-exterior pupil regions inside toad.png (0 background pixels, 100% enclosed behind opaque yellow eyeballs)
+const TOAD_LEFT_PUPIL = { x: 85, y: 44, w: 70, h: 46, cx: 118.5, cy: 66.0, rx: 32.0, ry: 20.5 };
+const TOAD_RIGHT_PUPIL = { x: 282, y: 33, w: 73, h: 49, cx: 317.0, cy: 57.0, rx: 33.5, ry: 22.0 };
+
+const KR = {
+  ready: false, loading: false, failed: false,
+  toadImg: null, toadLoading: false, toadReady: false, toadTex: null, toadMoonGroup: null,
+  mdCv: null, compCv: null, compCtx: null,
+  pupilViz: null, audioCtx: null, presetIdx: 0, presetName: '', lastPresetSwitch: 0,
+  hype: 0, bd: 0, swell: 1, lightning: 0, shake: 0, boltCursor: 0,
+  ships: [], spray: [], splinters: [], clouds: [], bolts: [], cannonballs: [], puffs: [],
+  attack: { phase: 'idle', t: 0, ship: null, x: 0, z: -26, count: 0, wantPov: false },
+  chase: { active: false, t: 0, dur: 5.5, ship: null, willAttack: false, x: 0, z: -26, wantPov: false },
+  nextAttack: 0, nextChase: 0,
+  povBlend: 0, manualPov: false, manualPovShipIdx: 0,
+  camPosCur: null, camLookCur: null,
+};
+
+function ensureToadAssets() {
+  if (!KR.compCv) {
+    KR.compCv = document.createElement('canvas');
+    KR.compCv.width = TOAD_W; KR.compCv.height = TOAD_H;
+    KR.compCtx = KR.compCv.getContext('2d');
+  }
+  if (!KR.mdCv) {
+    KR.mdCv = document.createElement('canvas');
+    KR.mdCv.width = 384; KR.mdCv.height = 384;
+  }
+  if (!KR.toadImg && !KR.toadLoading) {
+    KR.toadLoading = true;
+    const im = new Image();
+    im.onload = () => { KR.toadImg = im; KR.toadReady = true; };
+    im.onerror = e => console.error('Failed to load toad.png', e);
+    im.src = TOAD_SRC;
+  }
+}
+
+function krLoadPreset(idx, blend = 1.8) {
+  if (!KR.pupilViz || !MD.names.length) return;
+  KR.presetIdx = ((idx % MD.names.length) + MD.names.length) % MD.names.length;
+  const name = MD.names[KR.presetIdx];
+  KR.presetName = name;
+  KR.pupilViz.loadPreset(MD.presets[name], blend);
+  KR.lastPresetSwitch = performance.now() / 1000;
+  if (MODE === 'toad') {
+    updateMdLabelText();
+    if (!MD.pinTitle) {
+      mdLabel.style.opacity = 1;
+      clearTimeout(MD.labelTimer);
+      MD.labelTimer = setTimeout(() => { if (!MD.pinTitle) mdLabel.style.opacity = 0; }, 3200);
+    }
+  }
+}
+
+function stormWaveH(x, z, now, swell) {
+  const w1 = Math.sin(x * 0.13 + now * 1.65 + z * 0.045) * 1.12;
+  const w2 = Math.cos(z * 0.17 - now * 1.32 - x * 0.055) * 0.88;
+  const w3 = Math.sin((x * 0.24 - z * 0.21) + now * 2.45) * 0.44;
+  const w4 = Math.cos((x * 0.42 + z * 0.36) - now * 3.3) * 0.18;
+  return (w1 + w2 + w3 + w4) * swell;
+}
+
+function makeFactionFlagTex(T, faction) {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 160;
+  const c = cv.getContext('2d');
+  if (faction === 'pirate') {
+    // Jolly Roger: pitch-black pirate flag with crisp white skull & crossbones
+    c.fillStyle = '#0d0d10'; c.fillRect(0, 0, 256, 160);
+    c.strokeStyle = '#2b2b32'; c.lineWidth = 5; c.strokeRect(3, 3, 250, 154);
+    c.strokeStyle = '#f5f2e8'; c.fillStyle = '#f5f2e8'; c.lineWidth = 13; c.lineCap = 'round';
+    // Crossbones
+    c.beginPath(); c.moveTo(62, 128); c.lineTo(194, 42); c.moveTo(62, 42); c.lineTo(194, 128); c.stroke();
+    for (const [bx, by] of [[62, 42], [194, 42], [62, 128], [194, 128]]) {
+      c.beginPath(); c.arc(bx - 6, by - 5, 8, 0, Math.PI * 2); c.arc(bx + 6, by + 5, 8, 0, Math.PI * 2); c.fill();
+    }
+    // Skull cranium + jaw
+    c.beginPath(); c.arc(128, 70, 31, 0, Math.PI * 2); c.fill();
+    c.fillRect(108, 86, 40, 22);
+    // Eye sockets, nasal cavity, teeth
+    c.fillStyle = '#0d0d10';
+    c.beginPath(); c.arc(115, 68, 8.5, 0, Math.PI * 2); c.arc(141, 68, 8.5, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.moveTo(128, 77); c.lineTo(123, 88); c.lineTo(133, 88); c.closePath(); c.fill();
+    for (let tx = 114; tx <= 142; tx += 7) c.fillRect(tx, 95, 3, 12);
+  } else {
+    // Government Pirate-Hunter Naval Ensign: white naval field, red St. George cross, navy canton & gold anchor/crown
+    c.fillStyle = '#f4f7fc'; c.fillRect(0, 0, 256, 160);
+    c.fillStyle = '#c81d2e';
+    c.fillRect(0, 66, 256, 28);
+    c.fillRect(114, 0, 28, 160);
+    // Royal blue canton with union diagonals
+    c.fillStyle = '#12326b'; c.fillRect(0, 0, 114, 66);
+    c.strokeStyle = '#ffffff'; c.lineWidth = 9;
+    c.beginPath(); c.moveTo(0, 0); c.lineTo(114, 66); c.moveTo(114, 0); c.lineTo(0, 66); c.stroke();
+    c.strokeStyle = '#c81d2e'; c.lineWidth = 4;
+    c.beginPath(); c.moveTo(0, 0); c.lineTo(114, 66); c.moveTo(114, 0); c.lineTo(0, 66); c.stroke();
+    // Gold naval foul-anchor emblem on fly
+    c.strokeStyle = '#e8b032'; c.fillStyle = '#e8b032'; c.lineWidth = 7; c.lineCap = 'round';
+    c.beginPath(); c.arc(196, 30, 7, 0, Math.PI * 2); c.stroke();
+    c.beginPath(); c.moveTo(196, 37); c.lineTo(196, 122); c.moveTo(176, 54); c.lineTo(216, 54); c.stroke();
+    c.beginPath(); c.arc(196, 102, 24, 0.2 * Math.PI, 0.8 * Math.PI); c.stroke();
+  }
+  const tex = new T.CanvasTexture(cv);
+  tex.colorSpace = T.SRGBColorSpace;
+  return tex;
+}
+
+function buildCrewMember(T, faction, isCaptain = false, pumpkinTex = null, hasEyepatch = false) {
+  const root = new T.Group();
+  const skinMat = new T.MeshStandardMaterial({ color: 0xe6b48e, roughness: 0.75 });
+  const coatColor = faction === 'pirate'
+    ? (isCaptain ? 0x8f1822 : 0x4b2420)
+    : (isCaptain ? 0x133574 : 0x1f4e96);
+  const pantsColor = faction === 'pirate' ? 0x221c1a : 0xeaeef5;
+  const hatColor = faction === 'pirate' ? (isCaptain ? 0x191414 : 0xb81d24) : 0x102244;
+  const coatMat = new T.MeshStandardMaterial({ color: coatColor, roughness: 0.72 });
+  const pantsMat = new T.MeshStandardMaterial({ color: pantsColor, roughness: 0.8 });
+  const hatMat = new T.MeshStandardMaterial({ color: hatColor, roughness: 0.7 });
+
+  const legs = new T.Mesh(new T.BoxGeometry(0.16, 0.22, 0.12), pantsMat);
+  legs.position.y = 0.11;
+  root.add(legs);
+  const torso = new T.Mesh(new T.BoxGeometry(0.2, 0.26, 0.14), coatMat);
+  torso.position.y = 0.35;
+  root.add(torso);
+
+  const head = new T.Group();
+  head.position.y = 0.61;
+  if (faction === 'pirate' && pumpkinTex) {
+    // All pirates have the cyclops green pumpkin head (+Z = front face), with some wearing an eyepatch over their single eye!
+    const R = 0.155, hg = new T.SphereGeometry(R, 20, 16);
+    const pos = hg.attributes.position, uv = hg.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const nx = x / R * 0.5 + 0.5;
+      const u = z >= 0 ? nx * 0.5 : 0.5 + (1 - nx) * 0.5;
+      const v = y / R * 0.5 + 0.5;
+      uv.setXY(i, u, v);
+      const az = Math.atan2(x, z), hr = Math.hypot(x, z) / R;
+      const k = 1 + 0.03 * Math.cos(az * 10) * hr;
+      pos.setXYZ(i, x * k, y * 0.92, z * k);
+    }
+    hg.computeVertexNormals();
+    head.add(new T.Mesh(hg, new T.MeshStandardMaterial({ map: pumpkinTex, roughness: 0.62 })));
+    const stem = new T.Mesh(new T.CylinderGeometry(0.02, 0.032, 0.07, 6), new T.MeshStandardMaterial({ color: 0xa8823f, roughness: 0.95 }));
+    stem.position.set(0.01, R * 0.95, 0);
+    head.add(stem);
+    if (hasEyepatch) {
+      const patchMat = new T.MeshStandardMaterial({ color: 0x0b0b0e, roughness: 0.55 });
+      // Black leather strap diagonally across the pumpkin brow
+      const strap = new T.Mesh(new T.TorusGeometry(R * 0.98, 0.014, 6, 20), patchMat);
+      strap.position.y = R * 0.24;
+      strap.rotation.x = Math.PI * 0.44;
+      strap.rotation.y = 0.26;
+      head.add(strap);
+      // Black leather eyepatch pad squarely covering the single central cyclops eye!
+      const pad = new T.Mesh(new T.SphereGeometry(R * 0.44, 12, 10), patchMat);
+      pad.scale.set(1.18, 0.96, 0.34);
+      pad.position.set(0, R * 0.32, R * 0.91);
+      pad.rotation.x = -0.3;
+      head.add(pad);
+    }
+    if (isCaptain) {
+      const tricorn = new T.Mesh(new T.ConeGeometry(0.19, 0.13, 3), hatMat);
+      tricorn.position.y = R * 0.98;
+      head.add(tricorn);
+    }
+  } else {
+    head.add(new T.Mesh(new T.SphereGeometry(0.105, 8, 7), skinMat));
+    const hat = new T.Mesh(new T.ConeGeometry(0.17, 0.13, 3), hatMat);
+    hat.position.y = 0.08;
+    head.add(hat);
+  }
+  root.add(head);
+
+  const armL = new T.Group(); armL.position.set(0, 0.45, -0.11);
+  const armLM = new T.Mesh(new T.BoxGeometry(0.065, 0.23, 0.065), coatMat); armLM.position.y = -0.1;
+  armL.add(armLM); root.add(armL);
+
+  const armR = new T.Group(); armR.position.set(0, 0.45, 0.11);
+  const armRM = new T.Mesh(new T.BoxGeometry(0.065, 0.23, 0.065), coatMat); armRM.position.y = -0.1;
+  armR.add(armRM); root.add(armR);
+
+  return { root, armL, armR, head };
+}
+
+function buildStormShip(T, faction, flagTex, pumpkinTex) {
+  const root = new T.Group();
+  const isPirate = faction === 'pirate';
+  const hullMat = new T.MeshStandardMaterial({ color: isPirate ? 0x2f2019 : 0x1b3f74, roughness: 0.72, metalness: 0.08 });
+  const stripeMat = new T.MeshStandardMaterial({ color: isPirate ? 0xb5222a : 0xf0ba44, roughness: 0.62 });
+  const woodMid = new T.MeshStandardMaterial({ color: isPirate ? 0x4f3220 : 0x6a4629, roughness: 0.76 });
+  const deckMat = new T.MeshStandardMaterial({ color: 0x7c5433, roughness: 0.82 });
+  const ironMat = new T.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.42, metalness: 0.65 });
+  const brassMat = new T.MeshStandardMaterial({ color: 0xe6b84c, roughness: 0.28, metalness: 0.78 });
+  const sailMat = new T.MeshStandardMaterial({
+    color: isPirate ? 0xd5ccb8 : 0xf2f6fc, roughness: 0.82, side: T.DoubleSide,
+    emissive: isPirate ? 0x24201a : 0x263448, emissiveIntensity: 0.28,
+  });
+  const lanternMat = new T.MeshStandardMaterial({
+    color: 0xffe29a, emissive: isPirate ? 0xff7b24 : 0xffbd4a, emissiveIntensity: 3.0, roughness: 0.25,
+  });
+
+  // Tapered warship hull + faction gun-deck stripe
+  const hullGeo = new T.BoxGeometry(5.1, 1.22, 1.56, 6, 2, 2);
+  const hp = hullGeo.attributes.position;
+  for (let i = 0; i < hp.count; i++) {
+    let hx = hp.getX(i), hy = hp.getY(i), hz = hp.getZ(i);
+    const keelTaper = hy < 0 ? 0.58 : 1.0;
+    const bowTaper = hx > 0.85 ? Math.max(0.18, 1 - (hx - 0.85) / 1.95) : (hx < -1.5 ? 0.84 : 1.0);
+    const sheer = (hx * hx) * 0.042;
+    hp.setXYZ(i, hx, hy + sheer, hz * keelTaper * bowTaper);
+  }
+  hullGeo.computeVertexNormals();
+  const hull = new T.Mesh(hullGeo, hullMat);
+  hull.position.y = 0.34;
+  root.add(hull);
+
+  const stripe = new T.Mesh(new T.BoxGeometry(4.55, 0.24, 1.59), stripeMat);
+  stripe.position.set(-0.12, 0.68, 0);
+  root.add(stripe);
+
+  const deck = new T.Mesh(new T.BoxGeometry(4.55, 0.12, 1.34), deckMat);
+  deck.position.y = 0.9;
+  root.add(deck);
+
+  // Broadside iron cannons (3 port, 3 starboard)
+  for (const cx of [-0.55, 0.3, 1.15]) {
+    for (const side of [-1, 1]) {
+      const barrel = new T.Mesh(new T.CylinderGeometry(0.055, 0.075, 0.48, 7), ironMat);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(cx, 0.72, side * 0.86);
+      root.add(barrel);
+    }
+  }
+
+  // Raised stern quarterdeck + glowing cabin windows + stern lantern
+  const stern = new T.Mesh(new T.BoxGeometry(1.55, 0.82, 1.32), woodMid);
+  stern.position.set(-1.74, 1.3, 0);
+  root.add(stern);
+  for (const sz of [-0.67, 0.67]) {
+    const win = new T.Mesh(new T.BoxGeometry(0.68, 0.24, 0.04), lanternMat);
+    win.position.set(-1.72, 1.34, sz);
+    root.add(win);
+  }
+  const sternLamp = new T.Mesh(new T.SphereGeometry(0.17, 10, 8), lanternMat);
+  sternLamp.position.set(-2.55, 1.72, 0);
+  root.add(sternLamp);
+  const lampLight = new T.PointLight(isPirate ? 0xff8c32 : 0xffc45c, 4.2, 14, 1.5);
+  lampLight.position.set(-2.25, 2.0, 0);
+  root.add(lampLight);
+
+  // Detailed Ship's Wheel (Helm) on the quarterdeck right in front of the Captain's POV
+  const helmStand = new T.Mesh(new T.BoxGeometry(0.16, 0.48, 0.22), woodMid);
+  helmStand.position.set(-1.12, 1.94, 0);
+  root.add(helmStand);
+  const wheelPivot = new T.Group();
+  wheelPivot.position.set(-1.04, 2.18, 0);
+  const wheelRim = new T.Mesh(new T.TorusGeometry(0.31, 0.032, 8, 20), woodMid);
+  wheelRim.rotation.y = Math.PI / 2;
+  wheelPivot.add(wheelRim);
+  const wheelHub = new T.Mesh(new T.CylinderGeometry(0.06, 0.06, 0.09, 10), brassMat);
+  wheelHub.rotation.z = Math.PI / 2;
+  wheelPivot.add(wheelHub);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const spoke = new T.Mesh(new T.CylinderGeometry(0.016, 0.02, 0.78, 6), woodMid);
+    spoke.rotation.x = a;
+    wheelPivot.add(spoke);
+  }
+  root.add(wheelPivot);
+
+  const bowsprit = new T.Mesh(new T.CylinderGeometry(0.045, 0.095, 1.95, 7), woodMid);
+  bowsprit.rotation.z = -1.18;
+  bowsprit.position.set(3.0, 1.3, 0);
+  root.add(bowsprit);
+
+  // Tall masts with raised lower sail course so Captain's POV has an unobstructed sightline over the crew to the Kraken
+  const masts = [], sails = [];
+  let flagGeo = null;
+  [[-0.25, 4.55, 1.85, true], [1.28, 3.85, 1.48, false]].forEach(([mx, mh, sw, hasFlag]) => {
+    const mastPivot = new T.Group();
+    mastPivot.position.set(mx, 0.94, 0);
+    const pole = new T.Mesh(new T.CylinderGeometry(0.055, 0.1, mh, 8), woodMid);
+    pole.position.y = mh * 0.5;
+    mastPivot.add(pole);
+    [0.54, 0.82].forEach((frac, si) => {
+      const w = sw * (si === 0 ? 1 : 0.76), h = mh * (si === 0 ? 0.28 : 0.22);
+      const yard = new T.Mesh(new T.CylinderGeometry(0.035, 0.035, w * 1.08, 6), woodMid);
+      yard.rotation.x = Math.PI / 2;
+      yard.position.y = mh * frac + h * 0.48;
+      mastPivot.add(yard);
+      const sGeo = new T.PlaneGeometry(w, h, 8, 5);
+      const sp = sGeo.attributes.position;
+      for (let i = 0; i < sp.count; i++) {
+        const u = sp.getX(i) / (w * 0.5), v = sp.getY(i) / (h * 0.5);
+        sp.setZ(i, (1 - u * u * 0.72) * (1 - v * v * 0.45) * 0.34);
+      }
+      sGeo.computeVertexNormals();
+      const sail = new T.Mesh(sGeo, sailMat);
+      sail.rotation.y = Math.PI / 2;
+      sail.position.set(0.12, mh * frac, 0);
+      mastPivot.add(sail);
+      sails.push(sail);
+    });
+    if (hasFlag) {
+      flagGeo = new T.PlaneGeometry(2.25, 1.38, 9, 4);
+      const flagMat = new T.MeshBasicMaterial({ map: flagTex, side: T.DoubleSide });
+      const flagMesh = new T.Mesh(flagGeo, flagMat);
+      flagMesh.position.set(-1.15, mh + 0.52, 0);
+      mastPivot.add(flagMesh);
+      const finial = new T.Mesh(new T.CylinderGeometry(0.025, 0.035, 1.35, 6), brassMat);
+      finial.position.y = mh + 0.55;
+      mastPivot.add(finial);
+    }
+    root.add(mastPivot);
+    masts.push(mastPivot);
+  });
+
+  // Crew on deck (1 Captain by the quarterdeck wheel + 5 sailors running on the main deck)
+  const crew = [];
+  const cap = buildCrewMember(T, faction, true, pumpkinTex, isPirate);
+  cap.root.position.set(-1.38, 1.71, 0.36);
+  root.add(cap.root);
+  crew.push({ ...cap, isCaptain: true, x: -1.38, z: 0.36, tx: -1.38, tz: 0.36, baseY: 1.71, phase: 0.3 });
+  for (let i = 0; i < 5; i++) {
+    const wearPatch = isPirate && (i % 2 === 1);
+    const cm = buildCrewMember(T, faction, false, pumpkinTex, wearPatch);
+    const sx = -0.55 + i * 0.52, sz = (i % 2 === 0 ? -1 : 1) * 0.32;
+    cm.root.position.set(sx, 0.96, sz);
+    root.add(cm.root);
+    crew.push({ ...cm, isCaptain: false, x: sx, z: sz, tx: rand(-0.65, 1.85), tz: rand(-0.44, 0.44), baseY: 0.96, phase: i * 1.35 });
+  }
+
+  return { root, masts, sails, flagGeo, wheelPivot, crew, lampLight, lanternMat };
+}
+
+function buildKraken(T) {
+  const root = new T.Group();
+  const skinMat = new T.MeshStandardMaterial({
+    color: 0x52204f, roughness: 0.36, metalness: 0.1,
+    emissive: 0x2c0d34, emissiveIntensity: 0.68,
+  });
+  const underMat = new T.MeshStandardMaterial({
+    color: 0x94365e, roughness: 0.44, emissive: 0x42122a, emissiveIntensity: 0.46,
+  });
+  const suckerMat = new T.MeshStandardMaterial({
+    color: 0xe6a8b5, roughness: 0.48, emissive: 0x3f1524, emissiveIntensity: 0.32,
+  });
+  const bioMat = new T.MeshStandardMaterial({
+    color: 0x72f8ff, emissive: 0x00eaff, emissiveIntensity: 2.5, roughness: 0.22,
+  });
+  const eyeMat = new T.MeshStandardMaterial({
+    color: 0xffec75, emissive: 0xff6e00, emissiveIntensity: 3.8, roughness: 0.14,
+  });
+  const pupilMat = new T.MeshBasicMaterial({ color: 0x090204 });
+  const beakMat = new T.MeshStandardMaterial({ color: 0x180d12, roughness: 0.25, metalness: 0.42 });
+  const fangMat = new T.MeshStandardMaterial({ color: 0xf6eedc, roughness: 0.34 });
+
+  // Front-facing unobstructed Kraken head & glowing eyes (+Z faces camera cleanly with zero tentacles in front!)
+  const headGroup = new T.Group();
+  headGroup.position.set(0, 1.55, 0.35);
+  const mantleGeo = new T.SphereGeometry(2.65, 24, 20);
+  const mp = mantleGeo.attributes.position;
+  for (let i = 0; i < mp.count; i++) {
+    let x = mp.getX(i), y = mp.getY(i), z = mp.getZ(i);
+    const ny = y / 2.65;
+    const bulge = ny > 0 ? 1 + 0.18 * Math.sin(ny * Math.PI) : 0.84 + 0.16 * (1 + ny);
+    const ridge = 1 + 0.05 * Math.cos(Math.atan2(x, z) * 6);
+    mp.setXYZ(i, x * bulge * ridge * 1.05, y * 1.18, z * bulge * ridge * 0.96);
+  }
+  mantleGeo.computeVertexNormals();
+  const mantle = new T.Mesh(mantleGeo, skinMat);
+  headGroup.add(mantle);
+
+  for (const s of [-1, 1]) {
+    const fin = new T.Mesh(new T.ConeGeometry(1.3, 2.5, 5), underMat);
+    fin.scale.set(0.28, 1, 0.85);
+    fin.position.set(s * 2.55, 1.1, -0.55);
+    fin.rotation.z = -s * 1.05;
+    headGroup.add(fin);
+
+    // Prominent glowing front eyes + fierce brow ridges
+    const eye = new T.Mesh(new T.SphereGeometry(0.62, 16, 14), eyeMat);
+    eye.position.set(s * 1.28, 0.18, 2.18);
+    headGroup.add(eye);
+    const slit = new T.Mesh(new T.BoxGeometry(0.14, 0.82, 0.22), pupilMat);
+    slit.position.set(s * 1.34, 0.18, 2.72);
+    headGroup.add(slit);
+    const brow = new T.Mesh(new T.BoxGeometry(1.18, 0.26, 0.55), underMat);
+    brow.position.set(s * 1.28, 0.72, 2.32);
+    brow.rotation.z = -s * 0.28;
+    headGroup.add(brow);
+  }
+
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2, h = -0.5 + (i % 3) * 0.72;
+    const r = 2.35 - Math.abs(h) * 0.2;
+    if (Math.sin(a) > 0.55 && Math.abs(Math.cos(a)) < 0.75) continue; // keep eye area clean
+    const spot = new T.Mesh(new T.SphereGeometry(0.14 + (i % 3) * 0.04, 8, 8), bioMat);
+    spot.position.set(Math.cos(a) * r, h + 0.35, Math.sin(a) * r * 0.9);
+    headGroup.add(spot);
+  }
+
+  // Upward-gaping fanged mouth & snapping squid beak on the upper-front crown so hoisted ships drop straight into it!
+  const mawGroup = new T.Group();
+  mawGroup.position.set(0, 2.55, 0.42);
+  const mawRim = new T.Mesh(new T.TorusGeometry(1.52, 0.4, 10, 24), underMat);
+  mawRim.rotation.x = Math.PI * 0.38;
+  mawGroup.add(mawRim);
+  const gullet = new T.Mesh(new T.CircleGeometry(1.46, 22), pupilMat);
+  gullet.rotation.x = -Math.PI * 0.62;
+  gullet.position.y = -0.08;
+  mawGroup.add(gullet);
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2;
+    const fang = new T.Mesh(new T.ConeGeometry(0.12, 0.54, 6), fangMat);
+    fang.position.set(Math.cos(a) * 1.4, 0.18 - Math.sin(a) * 0.24, Math.sin(a) * 1.28);
+    fang.lookAt(0, 0.42, 0);
+    mawGroup.add(fang);
+  }
+  const upperBeak = new T.Mesh(new T.ConeGeometry(0.66, 1.48, 7), beakMat);
+  upperBeak.scale.set(0.75, 1, 1.12);
+  upperBeak.position.set(0, 0.42, -0.45);
+  upperBeak.rotation.x = 1.05;
+  mawGroup.add(upperBeak);
+  const lowerBeak = new T.Mesh(new T.ConeGeometry(0.58, 1.28, 7), beakMat);
+  lowerBeak.scale.set(0.72, 1, 1.08);
+  lowerBeak.position.set(0, 0.22, 0.52);
+  lowerBeak.rotation.x = -0.95;
+  mawGroup.add(lowerBeak);
+  headGroup.add(mawGroup);
+  root.add(headGroup);
+
+  // 8 sucker-lined tentacles mounted purely on the LEFT and RIGHT flanks so the Kraken's face is 100% clear!
+  const tentacles = [];
+  const SEG_N = 5, SEG_LEN = 2.25;
+  const flankAngles = [
+    { side: -1, a: Math.PI * 0.84, isLifter: true },
+    { side: -1, a: Math.PI * 1.02, isLifter: true },
+    { side: -1, a: Math.PI * 1.20, isLifter: false },
+    { side: -1, a: Math.PI * 1.38, isLifter: false },
+    { side:  1, a: Math.PI * 0.16, isLifter: true },
+    { side:  1, a: -Math.PI * 0.02, isLifter: true },
+    { side:  1, a: -Math.PI * 0.20, isLifter: false },
+    { side:  1, a: -Math.PI * 0.38, isLifter: false },
+  ];
+  flankAngles.forEach((cfg, t) => {
+    const base = new T.Group();
+    base.position.set(Math.cos(cfg.a) * 2.55, 0.55, Math.sin(cfg.a) * 1.55 - 0.15);
+    base.rotation.y = -cfg.a + Math.PI * 0.5;
+    root.add(base);
+    const joints = [];
+    let parent = base;
+    for (let s = 0; s < SEG_N; s++) {
+      const j = new T.Group();
+      if (s > 0) j.position.y = SEG_LEN * 0.92;
+      const rBot = 0.58 * Math.pow(0.73, s);
+      const rTop = 0.58 * Math.pow(0.73, s + 1);
+      const limb = new T.Mesh(new T.CylinderGeometry(rTop, rBot, SEG_LEN, 9), skinMat);
+      limb.position.y = SEG_LEN * 0.5;
+      j.add(limb);
+      if (s < SEG_N - 1) {
+        for (const ky of [0.32, 0.72]) {
+          const sk = new T.Mesh(new T.SphereGeometry(rBot * 0.38, 7, 6), suckerMat);
+          sk.scale.set(1, 0.65, 0.55);
+          sk.position.set(0, SEG_LEN * ky, rBot * 0.85);
+          j.add(sk);
+        }
+      }
+      parent.add(j);
+      joints.push(j);
+      parent = j;
+    }
+    tentacles.push({ base, joints, side: cfg.side, isLifter: cfg.isLifter, phase: t * 0.85 });
+  });
+
+  root.scale.setScalar(1.9);
+  return { root, headGroup, mawGroup, upperBeak, lowerBeak, tentacles, bioMat, eyeMat, skinMat };
+}
+
+function buildChaserTentacle(T) {
+  // Standalone colossal hunting tentacle that breaches behind ships and chases them across the waves
+  const root = new T.Group();
+  const skinMat = new T.MeshStandardMaterial({
+    color: 0x52204f, roughness: 0.38, metalness: 0.1, emissive: 0x290c32, emissiveIntensity: 0.65,
+  });
+  const suckerMat = new T.MeshStandardMaterial({
+    color: 0xe6a8b5, roughness: 0.48, emissive: 0x421526, emissiveIntensity: 0.32,
+  });
+  const joints = [];
+  let parent = root;
+  const SEG_N = 6, SEG_LEN = 2.25;
+  for (let s = 0; s < SEG_N; s++) {
+    const j = new T.Group();
+    if (s > 0) j.position.y = SEG_LEN * 0.92;
+    const rBot = 0.72 * Math.pow(0.74, s);
+    const rTop = 0.72 * Math.pow(0.74, s + 1);
+    const limb = new T.Mesh(new T.CylinderGeometry(rTop, rBot, SEG_LEN, 10), skinMat);
+    limb.position.y = SEG_LEN * 0.5;
+    j.add(limb);
+    if (s < SEG_N - 1) {
+      for (const ky of [0.3, 0.7]) {
+        const sk = new T.Mesh(new T.SphereGeometry(rBot * 0.38, 7, 6), suckerMat);
+        sk.scale.set(1, 0.65, 0.55);
+        sk.position.set(0, SEG_LEN * ky, rBot * 0.86);
+        j.add(sk);
+      }
+    }
+    parent.add(j);
+    joints.push(j);
+    parent = j;
+  }
+  root.scale.setScalar(1.55);
+  return { root, joints };
+}
+
+function spawnShipOffscreen(sh, stagger = 0) {
+  sh.dir = Math.random() < 0.5 ? 1 : -1;
+  sh.x = sh.dir > 0 ? (-41 - stagger) : (41 + stagger);
+  sh.z = sh.baseZ + rand(-1.6, 1.6);
+  sh.hp = 4;
+  sh.maxHp = 4;
+  sh.mastBreak = 0;
+  sh.sinkT = 0;
+  sh.hitRoll = 0;
+  sh.panic = 0;
+  sh.cannonTimer = rand(0.9, 2.3);
+  sh.masts.forEach(m => m.rotation.set(0, 0, 0));
+  sh.root.scale.setScalar(sh.baseScale);
+  sh.lampLight.intensity = 4.2;
+  sh.root.visible = true;
+  sh.state = 'sailing';
+}
+
+async function initToadKraken() {
+  KR.loading = true;
+  ensureToadAssets();
+  if (!MD.presets && !MD.loading && !MD.failed) initMilkdrop();
+  let k;
+  try { k = await loadThree(); } catch (e) { KR.failed = true; console.error(e); return; }
+  const { T, tex: pumpkinTex } = k;
+  KR.T = T;
+  KR.camPosCur = new T.Vector3(0, 7.5, 17.5);
+  KR.camLookCur = new T.Vector3(0, 3.4, -26);
+
+  const r = new T.WebGLRenderer({ canvas: glc0, antialias: true });
+  r.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  r.setSize(W, H, false);
+
+  const scene = new T.Scene();
+  // Brighter moonlit storm sky gradient
+  const skyCv = document.createElement('canvas'); skyCv.width = 4; skyCv.height = 256;
+  const skx = skyCv.getContext('2d'), sgr = skx.createLinearGradient(0, 0, 0, 256);
+  sgr.addColorStop(0.0, '#0d203b');
+  sgr.addColorStop(0.36, '#1a3c68');
+  sgr.addColorStop(0.68, '#2b5d8f');
+  sgr.addColorStop(1.0, '#163556');
+  skx.fillStyle = sgr; skx.fillRect(0, 0, 4, 256);
+  const skyTex = new T.CanvasTexture(skyCv); skyTex.colorSpace = T.SRGBColorSpace;
+  scene.background = skyTex;
+  scene.fog = new T.FogExp2(0x1a3b5c, 0.0068);
+
+  const cam = new T.PerspectiveCamera(50, W / H, 0.35, 280);
+  const hemi = new T.HemisphereLight(0xb8dcff, 0x264b70, 2.55);
+  scene.add(hemi);
+  const moon = new T.DirectionalLight(0xeef7ff, 3.05);
+  moon.position.set(0, 32, -40);
+  scene.add(moon);
+  const frontFill = new T.DirectionalLight(0x90c8f8, 1.55);
+  frontFill.position.set(10, 16, 26);
+  scene.add(frontFill);
+  const boltLight = new T.PointLight(0xe4f4ff, 0, 240, 1.0);
+  boltLight.position.set(0, 36, -42);
+  scene.add(boltLight);
+
+  // ---- Hypnotoad Moon mounted high in the storm sky ----
+  const toadMoonGroup = new T.Group();
+  toadMoonGroup.position.set(0, 21.0, -68);
+  const haloCv = document.createElement('canvas'); haloCv.width = 256; haloCv.height = 256;
+  const hcx = haloCv.getContext('2d');
+  const hgr = hcx.createRadialGradient(128, 128, 18, 128, 128, 124);
+  hgr.addColorStop(0.0, 'rgba(255, 253, 238, 0.92)');
+  hgr.addColorStop(0.38, 'rgba(210, 235, 255, 0.62)');
+  hgr.addColorStop(0.68, 'rgba(115, 180, 255, 0.22)');
+  hgr.addColorStop(1.0, 'rgba(60, 120, 200, 0)');
+  hcx.fillStyle = hgr; hcx.fillRect(0, 0, 256, 256);
+  const haloTex = new T.CanvasTexture(haloCv); haloTex.colorSpace = T.SRGBColorSpace;
+  const moonHalo = new T.Mesh(
+    new T.PlaneGeometry(36, 36),
+    new T.MeshBasicMaterial({ map: haloTex, transparent: true, fog: false, depthWrite: false, blending: T.AdditiveBlending })
+  );
+  moonHalo.position.z = -0.5;
+  toadMoonGroup.add(moonHalo);
+
+  const toadTex = new T.CanvasTexture(KR.compCv);
+  toadTex.colorSpace = T.SRGBColorSpace;
+  const toadMoonMesh = new T.Mesh(
+    new T.PlaneGeometry(23.5, 23.5 * (TOAD_H / TOAD_W)),
+    new T.MeshBasicMaterial({ map: toadTex, transparent: true, fog: false, depthWrite: false })
+  );
+  toadMoonGroup.add(toadMoonMesh);
+  scene.add(toadMoonGroup);
+
+  // Moonlit storm clouds across the upper horizon
+  const cloudCv = document.createElement('canvas'); cloudCv.width = 128; cloudCv.height = 64;
+  const ccx = cloudCv.getContext('2d');
+  const cgr = ccx.createRadialGradient(64, 32, 6, 64, 32, 58);
+  cgr.addColorStop(0, 'rgba(72, 104, 142, 0.76)');
+  cgr.addColorStop(0.55, 'rgba(38, 64, 96, 0.44)');
+  cgr.addColorStop(1, 'rgba(18, 36, 58, 0)');
+  ccx.fillStyle = cgr; ccx.fillRect(0, 0, 128, 64);
+  const cloudTex = new T.CanvasTexture(cloudCv);
+  KR.clouds = [];
+  for (let i = 0; i < 8; i++) {
+    const cMat = new T.MeshBasicMaterial({ map: cloudTex, transparent: true, opacity: 0.62, depthWrite: false });
+    const cm = new T.Mesh(new T.PlaneGeometry(48 + (i % 3) * 14, 15 + (i % 2) * 6), cMat);
+    cm.position.set(-52 + i * 16, 20 + (i % 3) * 3.5, -72 - (i % 3) * 6);
+    scene.add(cm);
+    KR.clouds.push({ mesh: cm, mat: cMat, speed: 0.9 + (i % 4) * 0.35 });
+  }
+
+  // Brighter dynamic vertex-colored 3D storm ocean
+  const oceanGeo = new T.PlaneGeometry(220, 165, 118, 90);
+  oceanGeo.rotateX(-Math.PI / 2);
+  const oPos = oceanGeo.attributes.position;
+  const oBaseX = new Float32Array(oPos.count), oBaseZ = new Float32Array(oPos.count);
+  const oCols = new Float32Array(oPos.count * 3);
+  for (let i = 0; i < oPos.count; i++) {
+    oBaseX[i] = oPos.getX(i);
+    oBaseZ[i] = oPos.getZ(i) - 34;
+    oPos.setZ(i, oBaseZ[i]);
+  }
+  oceanGeo.setAttribute('color', new T.BufferAttribute(oCols, 3));
+  const oceanMat = new T.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.2, metalness: 0.32, flatShading: true,
+  });
+  scene.add(new T.Mesh(oceanGeo, oceanMat));
+
+  // 3 independent forked 3D lightning bolts so every beat cracks across the sky
+  KR.bolts = [];
+  for (let b = 0; b < 3; b++) {
+    const pos = new Float32Array(68 * 3);
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+    geo.setDrawRange(0, 0);
+    const mat = new T.LineBasicMaterial({ color: b === 0 ? 0xffffff : 0xcceaff, transparent: true, opacity: 0 });
+    const line = new T.LineSegments(geo, mat);
+    scene.add(line);
+    KR.bolts.push({ pos, geo, mat, life: 0 });
+  }
+
+  // Wind-driven 3D rain streaks
+  const RAIN_N = 560;
+  const rainArr = new Float32Array(RAIN_N * 6);
+  const rainSeeds = [];
+  for (let i = 0; i < RAIN_N; i++) {
+    rainSeeds.push({ x: rand(-42, 42), y: rand(0, 34), z: rand(-54, 10), sp: rand(25, 37) });
+  }
+  const rainGeo = new T.BufferGeometry();
+  rainGeo.setAttribute('position', new T.BufferAttribute(rainArr, 3));
+  const rainMat = new T.LineBasicMaterial({ color: 0xb5d8f6, transparent: true, opacity: 0.34 });
+  scene.add(new T.LineSegments(rainGeo, rainMat));
+
+  // 4 Warships (2 Pirate Galleons vs 2 Government Pirate Hunters), all spawning off-screen and sailing in
+  const pirateFlag = makeFactionFlagTex(T, 'pirate');
+  const navyFlag = makeFactionFlagTex(T, 'navy');
+  const fleetSpecs = [
+    { faction: 'pirate', z: -20.5, dir: 1, speed: 2.35, scale: 0.96, startX: -37.5 },
+    { faction: 'navy',   z: -25.0, dir: -1, speed: 2.25, scale: 0.94, startX: 37.5 },
+    { faction: 'pirate', z: -30.0, dir: -1, speed: 2.05, scale: 0.88, startX: 43.0 },
+    { faction: 'navy',   z: -35.0, dir: 1, speed: 2.15, scale: 0.86, startX: -43.5 },
+  ];
+  KR.ships = fleetSpecs.map((sp, idx) => {
+    const model = buildStormShip(T, sp.faction, sp.faction === 'pirate' ? pirateFlag : navyFlag, pumpkinTex);
+    model.root.scale.setScalar(sp.scale);
+    scene.add(model.root);
+    const sh = {
+      ...model, idx, faction: sp.faction, x: sp.startX, z: sp.z, baseZ: sp.z, dir: sp.dir, speed: sp.speed,
+      baseScale: sp.scale, state: 'sailing', respawnTimer: 0, mastBreak: 0, sinkT: 0, hitRoll: 0,
+      hp: 4, maxHp: 4, panic: 0, cannonTimer: rand(1.0, 2.5), phase: idx * 1.7,
+    };
+    model.root.position.set(sh.x, 0, sh.z);
+    return sh;
+  });
+
+  // Colossal 1.9x Kraken + standalone ship-chasing tentacle
+  const kraken = buildKraken(T);
+  kraken.root.visible = false;
+  scene.add(kraken.root);
+
+  const chaser = buildChaserTentacle(T);
+  chaser.root.visible = false;
+  scene.add(chaser.root);
+
+  // Cannonballs, cannon smoke/explosion puffs, whitewater spray & timber splinters
+  const cbMat = new T.MeshStandardMaterial({ color: 0x1a1c20, emissive: 0xff6a14, emissiveIntensity: 1.6, roughness: 0.35 });
+  KR.cannonballs = [];
+  for (let i = 0; i < 28; i++) {
+    const m = new T.Mesh(new T.SphereGeometry(0.24, 8, 7), cbMat);
+    m.visible = false;
+    scene.add(m);
+    KR.cannonballs.push({ mesh: m, active: false, faction: '', x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0 });
+  }
+  KR.puffs = [];
+  for (let i = 0; i < 42; i++) {
+    const pMat = new T.MeshBasicMaterial({ color: 0xffe0a8, transparent: true, opacity: 0.85, depthWrite: false });
+    const m = new T.Mesh(new T.SphereGeometry(0.45, 7, 6), pMat);
+    m.visible = false;
+    scene.add(m);
+    KR.puffs.push({ mesh: m, mat: pMat, life: 0, maxLife: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, fire: false });
+  }
+
+  const foamMat = new T.MeshBasicMaterial({ color: 0xebf8ff, transparent: true, opacity: 0.86 });
+  KR.spray = [];
+  for (let i = 0; i < 64; i++) {
+    const sp = new T.Mesh(new T.SphereGeometry(rand(0.16, 0.4), 6, 5), foamMat);
+    sp.visible = false;
+    scene.add(sp);
+    KR.spray.push({ mesh: sp, life: 0, maxLife: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 });
+  }
+  const splinterMat = new T.MeshStandardMaterial({ color: 0x72492a, roughness: 0.8 });
+  KR.splinters = [];
+  for (let i = 0; i < 28; i++) {
+    const sp = new T.Mesh(new T.BoxGeometry(0.6, 0.1, 0.14), splinterMat);
+    sp.visible = false;
+    scene.add(sp);
+    KR.splinters.push({ mesh: sp, life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0 });
+  }
+
+  addEventListener('resize', () => {
+    r.setSize(W, H, false);
+    cam.aspect = W / H;
+    cam.updateProjectionMatrix();
+  });
+
+  const now0 = performance.now() / 1000;
+  Object.assign(KR, {
+    r, scene, cam, hemi, moon, frontFill, boltLight, toadTex, toadMoonGroup, moonHalo,
+    oceanGeo, oPos, oBaseX, oBaseZ, oCols, rainGeo, rainArr, rainSeeds, rainMat, kraken, chaser,
+    ready: true, nextChase: now0 + 3.8, nextAttack: now0 + 9.5,
+  });
+  if (MODE === 'toad') {
+    glc0.style.display = 'block';
+    toadFg.style.display = 'none';
+  }
+}
+
+function triggerKrakenBolt(KR, bx = rand(-34, 34), bz = rand(-66, -34), strength = 1.0) {
+  if (!KR.bolts.length) return;
+  const b = KR.bolts[KR.boltCursor % KR.bolts.length];
+  KR.boltCursor++;
+  const pos = b.pos;
+  let n = 0;
+  let x = bx, y = 36, z = bz;
+  for (let i = 0; i < 15 && n + 2 <= 68; i++) {
+    const nx = x + rand(-2.5, 2.5), ny = y - rand(2.1, 2.8), nz = z + rand(-0.9, 0.9);
+    pos[n * 3] = x; pos[n * 3 + 1] = y; pos[n * 3 + 2] = z; n++;
+    pos[n * 3] = nx; pos[n * 3 + 1] = ny; pos[n * 3 + 2] = nz; n++;
+    if (i > 2 && i < 12 && Math.random() < 0.5 && n + 4 <= 68) {
+      const fx = nx + rand(-4.8, 4.8), fy = ny - rand(3.2, 5.5);
+      pos[n * 3] = nx; pos[n * 3 + 1] = ny; pos[n * 3 + 2] = nz; n++;
+      pos[n * 3] = fx; pos[n * 3 + 1] = fy; pos[n * 3 + 2] = nz; n++;
+    }
+    x = nx; y = ny; z = nz;
+  }
+  b.geo.attributes.position.needsUpdate = true;
+  b.geo.setDrawRange(0, n);
+  b.life = 1.0;
+  KR.boltLight.position.set(bx, 32, bz + 10);
+  KR.lightning = Math.max(KR.lightning, strength);
+}
+
+function spawnKrakenSpray(x, y, z, count = 10, power = 1) {
+  let spawned = 0;
+  for (const p of KR.spray) {
+    if (p.life > 0) continue;
+    const a = rand(0, Math.PI * 2), sp = rand(2.5, 9.0) * power;
+    p.x = x + Math.cos(a) * rand(0.4, 2.8);
+    p.y = y + rand(-0.2, 1.0);
+    p.z = z + Math.sin(a) * rand(0.4, 2.8);
+    p.vx = Math.cos(a) * sp; p.vy = rand(5.5, 13.0) * power; p.vz = Math.sin(a) * sp;
+    p.maxLife = rand(0.55, 1.05); p.life = p.maxLife;
+    p.mesh.visible = true;
+    if (++spawned >= count) break;
+  }
+}
+
+function spawnShipSplinters(x, y, z, count = 12) {
+  let spawned = 0;
+  for (const s of KR.splinters) {
+    if (s.life > 0) continue;
+    const a = rand(0, Math.PI * 2), sp = rand(3.5, 11.0);
+    s.x = x + rand(-0.8, 0.8); s.y = y + rand(-0.3, 0.9); s.z = z + rand(-0.8, 0.8);
+    s.vx = Math.cos(a) * sp; s.vy = rand(5.0, 12.0); s.vz = Math.sin(a) * sp;
+    s.rx = rand(-9, 9); s.ry = rand(-9, 9);
+    s.life = rand(0.7, 1.35);
+    s.mesh.visible = true;
+    if (++spawned >= count) break;
+  }
+}
+
+function spawnCannonPuff(x, y, z, fire = false, count = 2) {
+  let spawned = 0;
+  for (const p of KR.puffs) {
+    if (p.life > 0) continue;
+    p.x = x + rand(-0.25, 0.25); p.y = y + rand(-0.15, 0.25); p.z = z + rand(-0.25, 0.25);
+    p.vx = rand(-1.4, 1.4); p.vy = rand(1.4, 3.8); p.vz = rand(-1.4, 1.4);
+    p.fire = fire;
+    p.maxLife = fire ? rand(0.28, 0.5) : rand(0.65, 1.2);
+    p.life = p.maxLife;
+    p.mat.color.setHex(fire ? 0xff9d2e : 0xd8e2ec);
+    p.mesh.visible = true;
+    if (++spawned >= count) break;
+  }
+}
+
+function fireBroadsideCannon(attacker, target) {
+  const cb = KR.cannonballs.find(b => !b.active);
+  if (!cb) return;
+  const side = target.z >= attacker.z ? 1 : -1;
+  const sx = attacker.x + rand(-0.8, 0.9);
+  const sy = attacker.root.position.y + 0.85;
+  const sz = attacker.z + side * 0.9;
+  const dx = (target.x + target.dir * target.speed * 0.65 + rand(-0.9, 0.9)) - sx;
+  const dz = (target.z + rand(-0.55, 0.55)) - sz;
+  const flightT = Math.max(0.48, Math.min(1.05, Math.hypot(dx, dz) / 26));
+  const g = 18.0;
+  cb.active = true;
+  cb.faction = attacker.faction;
+  cb.x = sx; cb.y = sy; cb.z = sz;
+  cb.vx = dx / flightT;
+  cb.vz = dz / flightT;
+  cb.vy = ((target.root.position.y + 0.9) - sy + 0.5 * g * flightT * flightT) / flightT;
+  cb.life = flightT + 0.6;
+  cb.mesh.position.set(sx, sy, sz);
+  cb.mesh.visible = true;
+  spawnCannonPuff(sx, sy, sz, true, 1);
+  spawnCannonPuff(sx, sy + 0.1, sz, false, 2);
+}
+
+function drawHypnotoadPupils(cx, rect, now, eyeIdx) {
+  // Strictly clipped inside the verified enclosed eyeball region so zero pixels ever seep outside his eyes
+  const { x, y, w, h, cx: px, cy: py, rx, ry } = rect;
+  cx.save();
+  cx.beginPath();
+  cx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+  cx.clip();
+
+  const pulse = 0.5 + 0.5 * Math.sin(now * 6.5 + eyeIdx * 1.4);
+  const bassBoost = Math.min(1.5, F.bass * 1.4);
+  const hueA = ((now * 68 + eyeIdx * 55 + bassBoost * 90) % 360) | 0;
+  const hueB = (hueA + 135) % 360;
+  const hueC = (hueA + 255) % 360;
+  const gr = cx.createRadialGradient(
+    px + Math.cos(now * 3.1 + eyeIdx) * 7, py + Math.sin(now * 2.7 + eyeIdx) * 5, 2,
+    px, py, Math.max(rx, ry)
+  );
+  gr.addColorStop(0, `hsl(${hueA}, 100%, ${66 + 18 * pulse}%)`);
+  gr.addColorStop(0.5, `hsl(${hueB}, 100%, 48%)`);
+  gr.addColorStop(1, `hsl(${hueC}, 95%, 20%)`);
+  cx.fillStyle = gr;
+  cx.fillRect(x, y, w, h);
+
+  if (KR.pupilViz && KR.mdCv) {
+    const zoom = 228 - 38 * Math.min(1, F.bass);
+    const ox = 0.5 * (384 - zoom) + Math.cos(now * 0.9 + eyeIdx * 2.2) * 28;
+    const oy = 0.5 * (384 - zoom) + Math.sin(now * 1.15 + eyeIdx * 1.7) * 24;
+    cx.globalAlpha = 0.94;
+    cx.drawImage(KR.mdCv, ox, oy, zoom, zoom, x, y, w, h);
+    cx.globalCompositeOperation = 'screen';
+    cx.globalAlpha = 0.45 + 0.25 * Math.min(1, F.level * 1.8);
+    cx.drawImage(KR.mdCv, 384 - ox - zoom, oy, zoom, zoom, x, y, w, h);
+  } else {
+    for (let r = 4; r < 40; r += 6) {
+      const rr = ((r - now * 28) % 40 + 40) % 40;
+      cx.strokeStyle = `hsla(${(hueA + rr * 6) % 360}, 100%, 72%, 0.78)`;
+      cx.lineWidth = 2.5;
+      cx.beginPath();
+      cx.ellipse(px, py, rr * 0.9, rr * 0.58, Math.sin(now * 1.5 + eyeIdx) * 0.25, 0, Math.PI * 2);
+      cx.stroke();
+    }
+  }
+  cx.restore();
+}
+
+function updateToadMoonTexture(now) {
+  ensureToadAssets();
+  if (!KR.toadReady || !KR.toadImg) return;
+  if (!MD.presets && !MD.loading && !MD.failed) initMilkdrop();
+  if (MD.presets && AUDIO.ctx) {
+    if (!KR.pupilViz || KR.audioCtx !== AUDIO.ctx) {
+      KR.pupilViz = MD.lib.createVisualizer(AUDIO.ctx, KR.mdCv, { width: 384, height: 384, pixelRatio: 1, textureRatio: 1 });
+      KR.pupilViz.connectAudio(AUDIO.input);
+      KR.audioCtx = AUDIO.ctx;
+      KR.presetIdx = MD.names.length ? ((MD.idx || 0) % MD.names.length) : 0;
+      krLoadPreset(KR.presetIdx, 0);
+    }
+    const held = now - KR.lastPresetSwitch;
+    if (X.drop && held > 3.0) krLoadPreset(KR.presetIdx + 1, 0);
+    else if ((held > 16 && F.beat && F.beatStr > 0.58) || held > 34) krLoadPreset(KR.presetIdx + 1, 2.2);
+    KR.pupilViz.render();
+  }
+
+  const cx = KR.compCtx;
+  cx.clearRect(0, 0, TOAD_W, TOAD_H);
+  drawHypnotoadPupils(cx, TOAD_LEFT_PUPIL, now, 0);
+  drawHypnotoadPupils(cx, TOAD_RIGHT_PUPIL, now, 1);
+  cx.drawImage(KR.toadImg, 0, 0, TOAD_W, TOAD_H);
+
+  // Gentle silvery moonlit sheen on the Toad-Moon
+  cx.save();
+  cx.globalCompositeOperation = 'source-atop';
+  const lgr = cx.createLinearGradient(0, 0, 0, TOAD_H);
+  lgr.addColorStop(0, `rgba(225, 242, 255, ${(0.14 + 0.16 * Math.min(1, KR.lightning)).toFixed(3)})`);
+  lgr.addColorStop(1, 'rgba(160, 205, 255, 0.04)');
+  cx.fillStyle = lgr;
+  cx.fillRect(0, 0, TOAD_W, TOAD_H);
+  cx.restore();
+
+  if (KR.toadTex) KR.toadTex.needsUpdate = true;
+}
+
+function startKrakenAmbush(target, now) {
+  const A = KR.attack;
+  target.state = 'targeted';
+  target.panic = 1;
+  A.ship = target;
+  A.phase = 'stalk';
+  A.t = 0;
+  A.count++;
+  A.x = target.x + target.dir * 3.8;
+  A.z = target.z - 0.9;
+  // Zoom into Captain's POV much less often (~20% of Kraken ambushes, never twice in a row; Space still toggles anytime)
+  A.wantPov = (A.count >= 2) && !A.lastHadPov && Math.random() < 0.22;
+  A.lastHadPov = A.wantPov;
+  KR.kraken.root.visible = true;
+  triggerKrakenBolt(KR, A.x, A.z - 12, 1.15);
+}
+
+function drawToadKraken(dt, now) {
+  if (toadFg.style.display !== 'none') toadFg.style.display = 'none';
+  if (!KR.ready) { if (!KR.loading) initToadKraken(); return; }
+  if (glc0.style.display !== 'block') glc0.style.display = 'block';
+
+  updateToadMoonTexture(now);
+
+  KR.hype = env(KR.hype, clamp01(0.68 * X.relLevel + 0.32 * Math.min(1, F.level * 1.4)), dt, 0.35, 1.1);
+  KR.bd = env(KR.bd, X.breakdown ? 1 : 0, dt, 0.6, 0.2);
+  const stormDrive = 0.74 + 0.62 * KR.hype + 0.32 * Math.min(1.5, X.rel.bass * 0.6) - 0.22 * KR.bd;
+  KR.swell = env(KR.swell, stormDrive, dt, 0.4, 0.8);
+
+  // ---- On-beat lightning bolts across the storm sky ----
+  KR.lightning *= Math.exp(-dt * 11.5);
+  KR.shake *= Math.exp(-dt * 5.5);
+  if (X.drop) {
+    triggerKrakenBolt(KR, rand(-28, -8), rand(-62, -36), 1.35);
+    triggerKrakenBolt(KR, rand(-6, 10), rand(-58, -34), 1.35);
+    triggerKrakenBolt(KR, rand(10, 30), rand(-64, -38), 1.35);
+    KR.shake = Math.max(KR.shake, 1.0);
+  } else if (F.beat) {
+    triggerKrakenBolt(KR, rand(-34, 34), rand(-66, -36), 0.78 + 0.35 * F.beatStr);
+    if (F.beatStr > 0.52 || F.bass > 0.62) {
+      triggerKrakenBolt(KR, rand(-30, 30), rand(-62, -34), 0.95);
+    }
+  }
+  for (const b of KR.bolts) {
+    b.life *= Math.exp(-dt * 13);
+    b.mat.opacity = clamp01(b.life * 1.3);
+  }
+  KR.boltLight.intensity = 28 * KR.lightning;
+  KR.hemi.intensity = 2.45 + 1.65 * KR.lightning;
+
+  // Drift moonlit storm clouds
+  for (const cl of KR.clouds) {
+    cl.mesh.position.x += cl.speed * (1 + 0.8 * KR.hype) * dt;
+    if (cl.mesh.position.x > 68) cl.mesh.position.x = -68;
+    cl.mat.opacity = 0.56 + 0.28 * KR.lightning;
+  }
+
+  // ---- Standalone Chasing Tentacle (prowls behind a sailing ship, sometimes leading into full Kraken attack) ----
+  const A = KR.attack;
+  const CH = KR.chase;
+  if (A.phase === 'idle' && !CH.active && now >= KR.nextChase) {
+    const sailers = KR.ships.filter(s => s.state === 'sailing' && Math.abs(s.x) < 22);
+    if (sailers.length) {
+      const prey = sailers[(Math.random() * sailers.length) | 0];
+      CH.active = true; CH.t = 0; CH.dur = rand(4.6, 6.4);
+      CH.ship = prey;
+      CH.willAttack = (now >= KR.nextAttack) || Math.random() < 0.5;
+      CH.wantPov = false;
+      CH.x = prey.x - prey.dir * 5.2;
+      CH.z = prey.z + 0.4;
+      KR.chaser.root.visible = true;
+      spawnKrakenSpray(CH.x, stormWaveH(CH.x, CH.z, now, KR.swell), CH.z, 14, 1.15);
+    }
+  }
+
+  let chaseWhirl = 0;
+  if (CH.active) {
+    CH.t += dt;
+    const sh = CH.ship;
+    if (!sh || sh.state !== 'sailing' || Math.abs(sh.x) > 33) {
+      CH.active = false; KR.chaser.root.visible = false;
+      KR.nextChase = now + rand(5.5, 9.5);
+    } else {
+      sh.panic = Math.max(sh.panic, 0.95);
+      const u = clamp01(CH.t / CH.dur);
+      const emerge = u < 0.18 ? smooth01(0, 0.18, u) : (!CH.willAttack && u > 0.82 ? 1 - smooth01(0.82, 1, u) : 1);
+      chaseWhirl = emerge * 0.75;
+      const gap = 5.4 - 1.9 * smooth01(0, 0.85, u);
+      CH.x = sh.x - sh.dir * gap;
+      CH.z = sh.z + Math.sin(now * 2.4) * 0.55;
+      const sy = stormWaveH(CH.x, CH.z, now, KR.swell);
+      KR.chaser.root.position.set(CH.x, sy - 9.5 + 9.2 * emerge, CH.z);
+      KR.chaser.root.rotation.y = sh.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+      const lunge = 0.25 + 0.55 * F.bass + (now - F.lastBeat < 0.12 ? 0.35 : 0);
+      KR.chaser.joints.forEach((j, idx) => {
+        j.rotation.x = (idx === 0 ? 0.28 : 0.22 + 0.12 * lunge) + Math.sin(now * 5.8 - idx * 0.7) * 0.24;
+        j.rotation.z = Math.cos(now * 4.1 + idx * 0.6) * 0.22;
+      });
+      if (Math.random() < 0.65) spawnKrakenSpray(CH.x, sy, CH.z, 2, 0.95);
+      if (X.drop || (u >= 1 && CH.willAttack)) {
+        CH.active = false; KR.chaser.root.visible = false;
+        KR.nextChase = now + rand(9, 14);
+        startKrakenAmbush(sh, now);
+      } else if (u >= 1) {
+        CH.active = false; KR.chaser.root.visible = false;
+        KR.nextChase = now + rand(5.5, 9.5);
+      }
+    }
+  }
+
+  // ---- Full 1.9x Kraken: Unobstructed Face + Hoist Ship Overhead -> Drop Into Open Mouth ----
+  const kr = KR.kraken;
+  if (A.phase === 'idle' && !CH.active) {
+    kr.root.visible = false;
+    if (now >= KR.nextAttack || (X.drop && now >= KR.nextAttack - 8)) {
+      const candidates = KR.ships.filter(s => s.state === 'sailing' && Math.abs(s.x) < 20);
+      if (candidates.length) {
+        startKrakenAmbush(candidates[(Math.random() * candidates.length) | 0], now);
+      }
+    }
+  }
+
+  let whirlStrength = 0;
+  if (A.phase !== 'idle') {
+    A.t += dt;
+    const sh = A.ship;
+    sh.panic = 1;
+    const surfY = stormWaveH(A.x, A.z, now, KR.swell);
+
+    if (A.phase === 'stalk') {
+      // Kraken face & glowing eyes breach cleanly facing the camera while flank tentacles spread wide
+      const u = clamp01(A.t / 1.75);
+      A.x = sh.x + sh.dir * 3.4;
+      A.z = sh.z - 0.95;
+      whirlStrength = u;
+      kr.root.position.set(A.x, surfY - 12.0 + 10.8 * smooth01(0, 1, u), A.z);
+      kr.root.rotation.y = -sh.dir * 0.2 + Math.sin(now * 1.5) * 0.06;
+      if (Math.random() < 0.65) spawnKrakenSpray(A.x, surfY, A.z, 4, 1.0 + 0.5 * u);
+      if (u >= 1) {
+        A.phase = 'grab'; A.t = 0;
+        A.grabStartX = sh.x; A.grabStartZ = sh.z;
+        sh.state = 'grabbed';
+        KR.shake = Math.max(KR.shake, 0.8);
+        triggerKrakenBolt(KR, A.x, A.z - 12, 1.2);
+        spawnKrakenSpray(A.x, surfY, A.z, 26, 1.45);
+      }
+    } else if (A.phase === 'grab') {
+      // Side tentacles hoist the ship HIGH UP ABOVE the Kraken while the Kraken's face stays low & clearly visible!
+      const u = clamp01(A.t / 2.8);
+      whirlStrength = 1;
+      kr.root.position.set(A.x, surfY - 1.2 + 0.7 * smooth01(0, 0.5, u), A.z);
+      kr.root.rotation.y = -sh.dir * 0.14;
+      sh.mastBreak = smooth01(0.25, 0.9, u);
+      const hoist = smooth01(0.06, 0.86, u);
+      const centerPull = smooth01(0.0, 0.78, u);
+      const curX = A.grabStartX * (1 - centerPull) + A.x * centerPull;
+      const curZ = A.grabStartZ * (1 - centerPull) + (A.z + 1.45) * centerPull;
+      sh.x = curX;
+      sh.root.position.set(
+        curX + Math.sin(now * 17) * 0.18,
+        surfY + 0.3 + hoist * 13.5,
+        curZ
+      );
+      sh.root.rotation.set(0.18 * Math.sin(now * 8), sh.dir > 0 ? 0 : Math.PI, -0.28 * hoist * sh.dir);
+      if (Math.random() < 0.65) spawnKrakenSpray(A.x, surfY, A.z, 3, 1.15);
+      if (A.t > 0.7 && Math.random() < 0.38) spawnShipSplinters(sh.root.position.x, sh.root.position.y, sh.root.position.z, 3);
+      if (u >= 1) {
+        A.phase = 'devour'; A.t = 0;
+        KR.shake = Math.max(KR.shake, 0.95);
+        triggerKrakenBolt(KR, A.x, A.z - 10, 1.3);
+      }
+    } else if (A.phase === 'devour') {
+      // Plunges the hoisted ship straight DOWN from overhead into the Kraken's upward-gaping crown mouth!
+      const u = clamp01(A.t / 2.45);
+      whirlStrength = 1 - 0.25 * u;
+      kr.root.position.set(A.x, surfY - 0.5 + Math.sin(u * Math.PI) * 0.45, A.z);
+      kr.root.rotation.y = 0;
+      const mawWorldX = A.x;
+      const mawWorldY = kr.root.position.y + 7.6;
+      const mawWorldZ = A.z + 1.45;
+      const drop = smooth01(0.08, 0.72, u);
+      const dropEased = drop * drop * (3 - 2 * drop);
+      const swallow = 1 - smooth01(0.54, 0.97, u);
+      const apexY = surfY + 13.8;
+      const curY = apexY * (1 - dropEased) + (mawWorldY - 1.6 * smooth01(0.62, 1.0, u)) * dropEased;
+      sh.root.position.set(mawWorldX + Math.sin(now * 22) * 0.12 * (1 - drop), curY, mawWorldZ);
+      sh.root.rotation.set(0.28 * dropEased, (sh.dir > 0 ? 0 : Math.PI) + u * 0.35, (-0.28 - 1.15 * dropEased) * sh.dir);
+      sh.root.scale.setScalar(Math.max(0.001, sh.baseScale * swallow));
+      sh.lampLight.intensity = 4.2 * swallow;
+      if (u > 0.38 && u < 0.9 && Math.random() < 0.7) {
+        spawnShipSplinters(mawWorldX, mawWorldY + 0.6, mawWorldZ, 4);
+        spawnKrakenSpray(A.x, surfY, A.z, 3, 1.25);
+      }
+      if (u >= 1) {
+        sh.root.visible = false;
+        sh.state = 'eaten';
+        sh.respawnTimer = rand(4.5, 8.0);
+        A.phase = 'submerge'; A.t = 0;
+        spawnKrakenSpray(A.x, surfY, A.z, 28, 1.55);
+      }
+    } else if (A.phase === 'submerge') {
+      const u = clamp01(A.t / 1.8);
+      whirlStrength = 1 - u;
+      kr.root.position.set(A.x, surfY - 0.5 - 15.0 * smooth01(0, 1, u), A.z);
+      if (Math.random() < 0.5 * (1 - u)) spawnKrakenSpray(A.x, surfY, A.z, 3, 1.0);
+      if (u >= 1) {
+        kr.root.visible = false;
+        A.phase = 'idle'; A.ship = null;
+        KR.nextAttack = now + rand(10.0, 16.5);
+        KR.nextChase = Math.max(KR.nextChase, now + rand(4.5, 7.5));
+      }
+    }
+
+    const chew = A.phase === 'devour' ? (0.5 + 0.5 * Math.sin(now * 24)) : (A.phase === 'grab' ? 0.85 : 0.25);
+    kr.upperBeak.rotation.x = 1.05 - 0.52 * chew;
+    kr.lowerBeak.rotation.x = -0.95 + 0.52 * chew;
+    kr.headGroup.rotation.z = Math.sin(now * 2.6) * 0.06;
+    const lookUp = A.phase === 'grab' ? -0.22 * smooth01(0.2, 1, A.t / 2.8) : (A.phase === 'devour' ? -0.18 : 0);
+    kr.headGroup.rotation.x = lookUp + Math.sin(now * 3.4) * 0.04;
+    kr.bioMat.emissiveIntensity = 1.9 + 2.4 * Math.min(1, F.bass * 1.3) + (now - F.lastBeat < 0.1 ? 1.3 : 0);
+    kr.eyeMat.emissiveIntensity = 3.2 + 2.0 * KR.lightning + 1.4 * chew;
+
+    // Lifter tentacles arch wide around the cheeks up to the overhead ship; outer tentacles stay low & wide on the waves!
+    const hoistAmt = A.phase === 'grab' ? smooth01(0.06, 0.86, A.t / 2.8)
+      : A.phase === 'devour' ? (1 - 0.72 * smooth01(0.12, 0.78, A.t / 2.45))
+      : A.phase === 'stalk' ? 0.15 : 0.1;
+    const beatWhip = 0.25 + 0.55 * KR.hype + 0.35 * Math.min(1.4, F.bass);
+    for (const tc of kr.tentacles) {
+      for (let s = 0; s < tc.joints.length; s++) {
+        const j = tc.joints[s];
+        const wv = Math.sin(now * (4.2 + s * 0.55) + tc.phase - s * 0.65) * (0.14 + 0.06 * s) * beatWhip;
+        const lat = Math.cos(now * 3.1 + tc.phase + s * 0.5) * 0.14 * beatWhip;
+        if (tc.isLifter) {
+          // Arch outward at the base so the face stays completely open, then curve inward high overhead to hold & drop the ship
+          const arch = s === 0 ? (-0.38 + 0.22 * hoistAmt) : (s < 3 ? (0.12 + 0.16 * hoistAmt) : (0.28 + 0.24 * hoistAmt));
+          j.rotation.x = arch + wv * 0.35;
+          j.rotation.z = lat * 0.35;
+        } else {
+          // Splay low and outward across the sea surface so they never block the Kraken's face
+          j.rotation.x = (s === 0 ? 1.05 : -0.16) + wv * 0.85;
+          j.rotation.z = lat * 0.9;
+        }
+      }
+    }
+  }
+
+  // ---- Update Pirate vs. Navy Ships, Flags, Wheel, Scared Crew, Cannon Battles & Sinking ----
+  for (const sh of KR.ships) {
+    if (sh.state === 'eaten') {
+      sh.respawnTimer -= dt;
+      if (sh.respawnTimer <= 0) spawnShipOffscreen(sh, rand(0, 5));
+      continue;
+    }
+
+    if (sh.state === 'sinking') {
+      sh.sinkT += dt;
+      sh.panic = 1;
+      const u = clamp01(sh.sinkT / 3.2);
+      const hC = stormWaveH(sh.x, sh.z, now, KR.swell);
+      sh.root.position.set(sh.x, hC - 0.15 - 4.8 * u * u, sh.z);
+      sh.root.rotation.set(0.95 * u * sh.dir, sh.dir > 0 ? 0 : Math.PI, -0.62 * u);
+      sh.lampLight.intensity = 4.2 * (1 - u);
+      if (u < 0.75 && Math.random() < 0.45) {
+        spawnCannonPuff(sh.x + rand(-1.2, 1.2), sh.root.position.y + 1.1, sh.z, Math.random() < 0.45, 1);
+        spawnKrakenSpray(sh.x, hC, sh.z, 2, 0.85);
+      }
+      if (u >= 1) {
+        sh.root.visible = false;
+        sh.state = 'eaten';
+        sh.respawnTimer = rand(3.5, 6.5);
+      }
+    }
+
+    // Decay panic slowly when safe
+    if (sh.state === 'sailing' && (!CH.active || CH.ship !== sh)) {
+      sh.panic = Math.max(0, sh.panic - dt * 0.7);
+    }
+    sh.hitRoll *= Math.exp(-dt * 4.5);
+
+    // Ripple faction flag & billow sails
+    const gust = 1 + 0.22 * Math.sin(now * 5.2 + sh.phase) + 0.25 * F.mid;
+    for (const sl of sh.sails) sl.scale.z = gust;
+    if (sh.flagGeo) {
+      const fp = sh.flagGeo.attributes.position;
+      for (let i = 0; i < fp.count; i++) {
+        const fx = fp.getX(i);
+        const distFromPole = Math.max(0, (1.125 - fx) / 2.25);
+        fp.setZ(i, Math.sin(now * 10.5 - distFromPole * 5.2 + sh.phase) * 0.22 * distFromPole);
+      }
+      fp.needsUpdate = true;
+    }
+    sh.masts.forEach((m, mi) => {
+      const brk = sh.mastBreak * (mi === 0 ? 1 : -0.82);
+      m.rotation.z = brk * 0.95;
+      m.rotation.x = Math.abs(brk) * 0.35;
+    });
+
+    // Spin the ship's wheel (calm helm adjustments vs frantic spinning when Kraken/tentacle attacks!)
+    const wheelSpin = sh.panic > 0.25
+      ? Math.sin(now * 13.5 + sh.phase) * 2.1 * sh.panic
+      : Math.sin(now * 1.6 + sh.phase) * 0.35;
+    sh.wheelPivot.rotation.x = wheelSpin;
+
+    // Animate crew members on deck (patrolling vs sprinting around waving arms in terror!)
+    for (const cm of sh.crew) {
+      const p = sh.panic;
+      if (!cm.isCaptain) {
+        const dx = cm.tx - cm.x, dz = cm.tz - cm.z;
+        const dist = Math.hypot(dx, dz);
+        const spd = (0.55 + 2.85 * p) * dt;
+        if (dist < 0.14 || (p > 0.5 && Math.random() < 0.06)) {
+          cm.tx = rand(-0.68, 1.88);
+          cm.tz = rand(-0.44, 0.44);
+        } else {
+          cm.x += (dx / dist) * Math.min(dist, spd);
+          cm.z += (dz / dist) * Math.min(dist, spd);
+          cm.root.rotation.y = Math.atan2(dx, dz);
+        }
+      } else {
+        cm.root.rotation.y = Math.PI * 0.5 + Math.sin(now * (p > 0.3 ? 12 : 2) + cm.phase) * (0.15 + 0.45 * p);
+      }
+      const hop = p > 0.2 ? Math.abs(Math.sin(now * 18 + cm.phase)) * 0.16 * p : Math.abs(Math.sin(now * 6 + cm.phase)) * 0.03;
+      cm.root.position.set(cm.x, cm.baseY + hop, cm.z);
+      if (p > 0.2) {
+        // Arms thrown straight up flailing wildly in terror!
+        cm.armL.rotation.z = 2.55 + Math.sin(now * 23 + cm.phase) * 0.5;
+        cm.armR.rotation.z = -2.55 + Math.cos(now * 23 + cm.phase) * 0.5;
+        cm.armL.rotation.x = Math.cos(now * 19 + cm.phase) * 0.45;
+        cm.armR.rotation.x = -Math.cos(now * 19 + cm.phase) * 0.45;
+      } else {
+        cm.armL.rotation.z = 0.18; cm.armR.rotation.z = -0.18;
+        cm.armL.rotation.x = Math.sin(now * 6 + cm.phase) * 0.35;
+        cm.armR.rotation.x = -Math.sin(now * 6 + cm.phase) * 0.35;
+      }
+    }
+
+    if (sh.state === 'sailing' || sh.state === 'targeted') {
+      const chaseBoost = (CH.active && CH.ship === sh) ? 1.28 : 1.0;
+      sh.x += sh.dir * sh.speed * chaseBoost * (0.9 + 0.42 * KR.hype) * dt;
+      if (sh.state === 'sailing' && Math.abs(sh.x) > 45.5) {
+        spawnShipOffscreen(sh, rand(0, 3));
+        continue;
+      }
+      const hC = stormWaveH(sh.x, sh.z, now, KR.swell);
+      const hF = stormWaveH(sh.x + sh.dir * 2.2, sh.z, now, KR.swell);
+      const hS = stormWaveH(sh.x, sh.z + 0.9, now, KR.swell);
+      const pitch = Math.atan2(hF - hC, 2.2);
+      const roll = Math.atan2(hS - hC, 0.9) * 0.82 + Math.sin(now * 2.3 + sh.phase) * 0.07 + sh.hitRoll;
+      sh.root.position.set(sh.x, hC - 0.1, sh.z);
+      sh.root.rotation.set(roll * sh.dir, sh.dir > 0 ? 0 : Math.PI, pitch);
+
+      // Pirate vs Government Pirate Hunter broadside cannon exchanges!
+      if (sh.state === 'sailing' && Math.abs(sh.x) < 29) {
+        sh.cannonTimer -= dt * (F.beat ? 2.4 : 1.0);
+        if (sh.cannonTimer <= 0) {
+          const enemies = KR.ships.filter(e =>
+            e.faction !== sh.faction && e.state === 'sailing' && Math.abs(e.x) < 29 && Math.hypot(e.x - sh.x, e.z - sh.z) < 30
+          );
+          if (enemies.length) {
+            const foe = enemies[(Math.random() * enemies.length) | 0];
+            fireBroadsideCannon(sh, foe);
+            sh.cannonTimer = rand(1.15, 2.45);
+          } else {
+            sh.cannonTimer = rand(0.5, 1.1);
+          }
+        }
+      }
+    }
+  }
+
+  // ---- Update flying cannonballs & broadside hull hits ----
+  for (const cb of KR.cannonballs) {
+    if (!cb.active) continue;
+    cb.life -= dt;
+    cb.vy -= 18.0 * dt;
+    cb.x += cb.vx * dt; cb.y += cb.vy * dt; cb.z += cb.vz * dt;
+    cb.mesh.position.set(cb.x, cb.y, cb.z);
+
+    let hitShip = null;
+    for (const sh of KR.ships) {
+      if (sh.faction === cb.faction || sh.state !== 'sailing') continue;
+      if (Math.abs(cb.x - sh.x) < 2.35 && Math.abs(cb.z - sh.z) < 1.15 && Math.abs(cb.y - (sh.root.position.y + 0.95)) < 1.35) {
+        hitShip = sh;
+        break;
+      }
+    }
+    const seaY = stormWaveH(cb.x, cb.z, now, KR.swell);
+    if (hitShip) {
+      cb.active = false; cb.mesh.visible = false;
+      spawnCannonPuff(cb.x, cb.y, cb.z, true, 3);
+      spawnCannonPuff(cb.x, cb.y + 0.2, cb.z, false, 3);
+      spawnShipSplinters(cb.x, cb.y, cb.z, 7);
+      hitShip.hp -= 1;
+      hitShip.hitRoll += (cb.vz >= 0 ? 1 : -1) * 0.28;
+      hitShip.panic = Math.max(hitShip.panic, 0.65);
+      if (hitShip.hp <= 0) {
+        hitShip.state = 'sinking';
+        hitShip.sinkT = 0;
+        spawnCannonPuff(hitShip.x, hitShip.root.position.y + 1.2, hitShip.z, true, 5);
+        spawnShipSplinters(hitShip.x, hitShip.root.position.y + 1.0, hitShip.z, 14);
+      }
+    } else if (cb.y <= seaY || cb.life <= 0) {
+      cb.active = false; cb.mesh.visible = false;
+      if (cb.y <= seaY + 0.5) spawnKrakenSpray(cb.x, seaY, cb.z, 5, 0.78);
+    }
+  }
+
+  // ---- Update brighter 3D storm ocean mesh + whirlpools ----
+  const oPos = KR.oPos, oCols = KR.oCols, bx = KR.oBaseX, bz = KR.oBaseZ;
+  const flashAdd = 0.26 * Math.min(1.4, KR.lightning);
+  for (let i = 0; i < oPos.count; i++) {
+    const x = bx[i], z = bz[i];
+    let y = stormWaveH(x, z, now, KR.swell);
+    let foam = clamp01((y - 0.8 * KR.swell) / (1.4 * Math.max(0.5, KR.swell)));
+    if (whirlStrength > 0.01) {
+      const dx = x - A.x, dz = z - A.z, d2 = dx * dx + dz * dz;
+      if (d2 < 175) {
+        const d = Math.sqrt(d2), ring = Math.exp(-d2 / 55) * whirlStrength;
+        y += (-2.8 * Math.exp(-d2 / 22) + Math.sin(d * 1.4 - now * 9.5) * 1.05) * ring;
+        foam = Math.max(foam, ring * (0.6 + 0.4 * Math.sin(d * 1.8 - now * 10 + Math.atan2(dz, dx) * 3)));
+      }
+    }
+    if (chaseWhirl > 0.01) {
+      const dx = x - CH.x, dz = z - CH.z, d2 = dx * dx + dz * dz;
+      if (d2 < 64) {
+        const ring = Math.exp(-d2 / 20) * chaseWhirl;
+        y += 0.75 * ring;
+        foam = Math.max(foam, ring * 0.85);
+      }
+    }
+    oPos.setY(i, y);
+    const shade = clamp01((y + 2.3) / 4.6);
+    const moonPath = Math.exp(-(x * x) / 340) * 0.14;
+    let rC = 0.065 + 0.115 * shade + moonPath * 0.7 + flashAdd;
+    let gC = 0.185 + 0.265 * shade + moonPath * 0.9 + flashAdd * 1.12;
+    let bC = 0.310 + 0.365 * shade + moonPath * 1.15 + flashAdd * 1.25;
+    if (foam > 0.02) {
+      const f = Math.min(1, foam * foam * 0.92);
+      rC = rC * (1 - f) + 0.90 * f;
+      gC = gC * (1 - f) + 0.96 * f;
+      bC = bC * (1 - f) + 1.00 * f;
+    }
+    oCols[i * 3] = rC; oCols[i * 3 + 1] = gC; oCols[i * 3 + 2] = bC;
+  }
+  oPos.needsUpdate = true;
+  KR.oceanGeo.attributes.color.needsUpdate = true;
+  KR.oceanGeo.computeVertexNormals();
+
+  // ---- Update rain, cannon puffs, whitewater spray & splinters ----
+  const rArr = KR.rainArr, seeds = KR.rainSeeds;
+  const windX = -5.8 * (0.8 + 0.6 * KR.hype);
+  for (let i = 0; i < seeds.length; i++) {
+    const s = seeds[i];
+    s.y -= s.sp * (0.9 + 0.45 * KR.hype) * dt;
+    s.x += windX * dt;
+    if (s.y < -2) { s.y = rand(24, 34); s.x = rand(-42, 42); s.z = rand(-54, 10); }
+    const j = i * 6;
+    rArr[j] = s.x; rArr[j + 1] = s.y; rArr[j + 2] = s.z;
+    rArr[j + 3] = s.x + windX * 0.046; rArr[j + 4] = s.y - s.sp * 0.046; rArr[j + 5] = s.z;
+  }
+  KR.rainGeo.attributes.position.needsUpdate = true;
+  KR.rainMat.opacity = 0.24 + 0.2 * KR.hype + 0.22 * Math.min(1, KR.lightning);
+
+  for (const p of KR.puffs) {
+    if (p.life <= 0) continue;
+    p.life -= dt;
+    if (p.life <= 0) { p.mesh.visible = false; continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+    const u = 1 - p.life / p.maxLife;
+    p.mesh.position.set(p.x, p.y, p.z);
+    p.mesh.scale.setScalar(p.fire ? (0.7 + 1.8 * u) : (0.6 + 2.4 * u));
+    p.mat.opacity = (1 - u) * (p.fire ? 0.92 : 0.52);
+  }
+  for (const p of KR.spray) {
+    if (p.life <= 0) continue;
+    p.life -= dt;
+    if (p.life <= 0) { p.mesh.visible = false; continue; }
+    p.vy -= 18 * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+    p.mesh.position.set(p.x, p.y, p.z);
+    p.mesh.scale.setScalar(0.5 + 0.9 * (p.life / p.maxLife));
+  }
+  for (const s of KR.splinters) {
+    if (s.life <= 0) continue;
+    s.life -= dt;
+    if (s.life <= 0) { s.mesh.visible = false; continue; }
+    s.vy -= 17 * dt;
+    s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+    s.mesh.position.set(s.x, s.y, s.z);
+    s.mesh.rotation.x += s.rx * dt;
+    s.mesh.rotation.y += s.ry * dt;
+  }
+
+  // ---- Camera: Wide Naval Panorama <-> Captain's 1st-Person POV from behind the Ship's Wheel ----
+  const T = KR.T, c = KR.cam;
+  const shx = Math.sin(now * 34) * KR.shake * 0.38;
+  const shy = Math.cos(now * 39) * KR.shake * 0.3;
+  const widePos = new T.Vector3(
+    Math.sin(now * 0.28) * 1.4 + shx,
+    7.6 + Math.sin(now * 0.48) * 0.45 + shy,
+    18.0 + Math.cos(now * 0.24) * 0.85
+  );
+  const wideLook = new T.Vector3(Math.sin(now * 0.2) * 1.1, 4.2, -26.5);
+
+  let povShip = null;
+  if (KR.manualPov) {
+    const live = KR.ships.filter(s => s.state !== 'eaten' && s.root.visible && Math.abs(s.x) < 34);
+    if (live.length) povShip = live[KR.manualPovShipIdx % live.length];
+  } else if (A.ship && A.wantPov && (A.phase === 'stalk' || (A.phase === 'grab' && A.t < 2.2))) {
+    povShip = A.ship;
+  }
+
+  KR.povBlend = env(KR.povBlend, povShip ? 1 : 0, dt, 0.32, 0.45);
+  let targetPos = widePos, targetLook = wideLook;
+  if (povShip) {
+    povShip.root.updateMatrixWorld(true);
+    // Eye position right behind the Captain's wheel on the quarterdeck, looking across the wheel & scared crew toward the Kraken!
+    const helmEye = povShip.root.localToWorld(new T.Vector3(-1.86, 2.52, 0));
+    helmEye.x += shx * 0.25; helmEye.y += shy * 0.25;
+    let helmLook;
+    if (A.ship === povShip && A.phase !== 'idle') {
+      const deckFocus = povShip.root.localToWorld(new T.Vector3(2.8, 1.95, 0));
+      const krFocus = new T.Vector3(A.x, kr.root.position.y + 3.2, A.z + 1.2);
+      helmLook = deckFocus.lerp(krFocus, 0.58);
+    } else {
+      helmLook = povShip.root.localToWorld(new T.Vector3(5.5, 2.25, 0));
+    }
+    targetPos = widePos.clone().lerp(helmEye, KR.povBlend);
+    targetLook = wideLook.clone().lerp(helmLook, KR.povBlend);
+  }
+  c.fov = 50 + 10 * KR.povBlend;
+  c.updateProjectionMatrix();
+  KR.camPosCur.lerp(targetPos, 1 - Math.exp(-dt * 9));
+  KR.camLookCur.lerp(targetLook, 1 - Math.exp(-dt * 10));
+  c.position.copy(KR.camPosCur);
+  c.lookAt(KR.camLookCur);
+  c.rotation.z += Math.sin(now * 0.65) * 0.018 * (1 - 0.5 * KR.povBlend) + Math.sin(now * 29) * KR.shake * 0.032;
+
+  // Keep the Hypnotoad Moon beaming high in the storm sky in both wide view and Captain's POV
+  const fwd = KR.camLookCur.clone().sub(KR.camPosCur); fwd.y = 0;
+  if (fwd.lengthSq() > 0.001) fwd.normalize(); else fwd.set(0, 0, -1);
+  const moonPovX = KR.camPosCur.x + fwd.x * 74;
+  const moonPovZ = KR.camPosCur.z + fwd.z * 74;
+  KR.toadMoonGroup.position.set(
+    (0) * (1 - KR.povBlend) + moonPovX * KR.povBlend,
+    20.8 + Math.sin(now * 1.4) * 0.45 + Math.min(1, F.bass) * 0.55,
+    (-68) * (1 - KR.povBlend) + moonPovZ * KR.povBlend
+  );
+  KR.toadMoonGroup.lookAt(c.position);
+  const haloScale = 1 + 0.08 * Math.min(1, F.bass) + 0.08 * Math.min(1, KR.lightning);
+  KR.moonHalo.scale.setScalar(haloScale);
+
+  KR.r.render(KR.scene, c);
+}
+
+/* =================================================================
    LOOP / UI
    ================================================================= */
 const hud = document.getElementById('hud');
@@ -4597,7 +6105,8 @@ function frame(t) {
   const now = t / 1000;
   analyse(dt, now);
   if (ui.classList.contains('hidden')) {
-    if (MODE === 'spectrum') drawSpectrum(dt, now);
+    if (MODE === 'toad') drawToadKraken(dt, now);
+    else if (MODE === 'spectrum') drawSpectrum(dt, now);
     else if (MODE === 'pumpkin') drawPumpkin(dt, now);
     else if (MODE === 'headbang') drawHeadbang(dt, now);
     else if (MODE === 'milkdrop') drawMilkdrop(dt, now);
@@ -4623,13 +6132,16 @@ function frame(t) {
   requestAnimationFrame(frame);
 }
 
-const MODES = ['calibrate', 'spectrum', 'pumpkin', 'headbang', 'milkdrop', 'mdguy', 'findmii', 'party', 'plane'];
+const MODES = ['toad', 'calibrate', 'spectrum', 'pumpkin', 'headbang', 'milkdrop', 'mdguy', 'findmii', 'party', 'plane'];
 let MODE = 'calibrate';
 try { const m = localStorage.getItem('viz-mode'); if (MODES.includes(m)) MODE = m; } catch (e) {}
 const modeSel = document.getElementById('mode'); modeSel.value = MODE;
 function setMode(m) {
   MODE = m; modeSel.value = m;
   BG = m === 'pumpkin' ? PAINT_BG : '#000';
+  glc0.style.display = m === 'toad' && KR.ready ? 'block' : 'none';
+  toadFg.style.display = 'none';
+  if (m === 'toad') ensureToadAssets();
   glc.style.display = m === 'headbang' && HB.ready ? 'block' : 'none';
   mdc.style.display = MD_MODES.includes(m) && MD.viz ? 'block' : 'none';
   glc2.style.display = m === 'mdguy' && FG.ready ? 'block' : 'none';
@@ -4637,9 +6149,9 @@ function setMode(m) {
   glc4.style.display = m === 'plane' && PL.ready ? 'block' : 'none';
   glc5.style.display = m === 'party' && EP.ready ? 'block' : 'none';
   if (m !== 'party') setPartyToast('hide');
-  if (MD_MODES.includes(m) || m === 'plane') {
+  if (MD_MODES.includes(m) || m === 'plane' || m === 'toad') {
     if (MD.pinTitle) { updateMdLabelText(); mdLabel.style.opacity = 1; }
-    else if (m === 'plane') mdLabel.style.opacity = 0;
+    else if (m === 'plane' || m === 'toad') mdLabel.style.opacity = 0;
   } else {
     mdLabel.style.opacity = 0;
   }
@@ -4663,10 +6175,12 @@ document.getElementById('go').onclick = async () => {
 };
 
 addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && (e.key === 'r' || e.key === 'R')) { e.preventDefault(); location.reload(); return; }
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;   // don't hijack slider / dropdown keys
   if ('tTbB'.includes(e.key) && e.key.length === 1) { toggleBoard(); return; }
   if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
   else if (e.key === 'h' || e.key === 'H') hud.classList.toggle('hidden');
+  else if (e.key === '0') setMode('toad');
   else if (e.key === '1') setMode('calibrate');
   else if (e.key === '2') setMode('spectrum');
   else if (e.key === '3') setMode('pumpkin');
@@ -4678,9 +6192,19 @@ addEventListener('keydown', e => {
   else if (e.key === '9') setMode('plane');
   else if ((e.key === 'Backspace' || e.key === 'Delete') && MODE === 'party') { e.preventDefault(); deleteLastPartyMii(); }
   else if ((e.key === 'x' || e.key === 'X') && MODE === 'party') wipePartyArena();
+  else if ((e.key === 'n' || e.key === 'N') && MODE === 'toad' && KR.pupilViz) krLoadPreset(KR.presetIdx + 1, 1.8);
+  else if ((e.key === 'p' || e.key === 'P') && MODE === 'toad' && KR.pupilViz) krLoadPreset(KR.presetIdx - 1, 1.8);
   else if ((e.key === 'n' || e.key === 'N') && MD_MODES.includes(MODE) && MD.viz) mdLoad(MD.idx + 1, 2.0);
   else if ((e.key === 'p' || e.key === 'P') && MD_MODES.includes(MODE) && MD.viz) mdLoad(MD.idx - 1, 2.0);
   else if (e.key === 'l' || e.key === 'L' || e.key === 'i' || e.key === 'I') toggleMdTitle();
+  else if (e.key === ' ' && MODE === 'toad') {
+    e.preventDefault();
+    if (!KR.manualPov) { KR.manualPov = true; KR.manualPovShipIdx = 0; }
+    else KR.manualPovShipIdx++;
+  }
+  else if ((e.key === 'o' || e.key === 'O') && MODE === 'toad') {
+    KR.manualPov = false;
+  }
   else if (e.key === ' ' && (MODE === 'findmii' || MODE === 'party')) {
     e.preventDefault();
     if (MODE === 'findmii') FM.forceNextFollow = true; else EP.forceNextFollow = true;
