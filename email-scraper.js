@@ -1,11 +1,13 @@
 // Built-in zero-dependency IMAP over TLS scraper for Visualizer 8 (Email Party).
-// Polls INBOX for emails whose subject is "." (text allowed),
-// extracts attached/inline images, and persists state across modes/restarts.
+// Polls INBOX for emails whose subject is "." (text allowed), permanently saves every
+// attached/inline image into a Saved Library, and keeps the live incoming spawn queue
+// separate so opening Mode 8 never replays a backlog queue of past emails.
 const tls = require('tls');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
+const { pathToFileURL } = require('url');
 
 function decodeMimeWords(str) {
   if (!str) return '';
@@ -61,7 +63,6 @@ function extractFilenameExt(ct, cd) {
   return path.extname(raw).toLowerCase();
 }
 
-// Walks a MIME tree and collects { imgs: [{ buf, ext }], plainText: string, htmlText: string }
 function inspectMimeMessage(rawBuf, acc = { imgs: [], plainText: '', htmlText: '' }) {
   const rawStr = rawBuf.toString('latin1');
   const sepMatch = rawStr.match(/\r?\n\r?\n/);
@@ -73,7 +74,6 @@ function inspectMimeMessage(rawBuf, acc = { imgs: [], plainText: '', htmlText: '
   const ct = headers['content-type'] || 'text/plain';
   const cd = headers['content-disposition'] || '';
   const ctLower = ct.toLowerCase();
-  const cdLower = cd.toLowerCase();
   const cte = headers['content-transfer-encoding'] || '';
 
   if (ctLower.startsWith('multipart/')) {
@@ -84,7 +84,7 @@ function inspectMimeMessage(rawBuf, acc = { imgs: [], plainText: '', htmlText: '
     const parts = bodyLatin.split(boundary);
     for (let i = 1; i < parts.length; i++) {
       let p = parts[i];
-      if (p.startsWith('--')) break; // closing boundary
+      if (p.startsWith('--')) break;
       p = p.replace(/^\r?\n/, '').replace(/\r?\n$/, '');
       if (p.length > 0) inspectMimeMessage(Buffer.from(p, 'latin1'), acc);
     }
@@ -135,7 +135,6 @@ function fetchImapSingleImageEmails({ host, port = 993, user, pass, seenUids = n
         }
         return;
       }
-      // Check tail slice first so multi-megabyte photo attachments don't re-scan the whole buffer per packet
       const tailOffset = Math.max(0, buf.length - 1024);
       const tailStr = buf.slice(tailOffset).toString('latin1');
       const re = new RegExp(`(?:^|\\r\\n)${waiter.tag} (OK|NO|BAD) [^\\r\\n]*\\r\\n`);
@@ -178,7 +177,6 @@ function fetchImapSingleImageEmails({ host, port = 993, user, pass, seenUids = n
             }
           }
         }
-        // Only download up to the 35 newest unseen messages; mark older unseen ones skipped
         const skippedOldUids = unseenUids.length > 35 ? unseenUids.slice(0, -35) : [];
         const toInspect = unseenUids.slice(-35);
         const checkedUids = [...skippedOldUids];
@@ -224,7 +222,6 @@ function writePartyImage(inboxDir, baseId, img) {
   let file = `${baseId}${ext}`;
   let fullPath = path.join(inboxDir, file);
   fs.writeFileSync(fullPath, img.buf);
-  // Convert iPhone HEIC/HEIF attachments to PNG on macOS so WebGL textures load cleanly
   if ((ext === '.heic' || ext === '.heif') && process.platform === 'darwin') {
     const pngFile = `${baseId}.png`;
     const pngPath = path.join(inboxDir, pngFile);
@@ -237,8 +234,18 @@ function writePartyImage(inboxDir, baseId, img) {
   return file;
 }
 
-function createPartyScraper({ inboxDir, stateFile, configFile }) {
+function createPartyScraper({ inboxDir, seedDirs = [], useFileUrls = false, stateFile, configFile }) {
   if (!fs.existsSync(inboxDir)) fs.mkdirSync(inboxDir, { recursive: true });
+  for (const sDir of seedDirs) {
+    try {
+      if (!sDir || !fs.existsSync(sDir)) continue;
+      for (const f of fs.readdirSync(sDir)) {
+        if (f.startsWith('.')) continue;
+        const dst = path.join(inboxDir, f);
+        if (!fs.existsSync(dst)) fs.copyFileSync(path.join(sDir, f), dst);
+      }
+    } catch {}
+  }
 
   const loadJson = (p, fallback) => {
     try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return fallback; }
@@ -250,14 +257,41 @@ function createPartyScraper({ inboxDir, stateFile, configFile }) {
     } catch (e) { console.error('party save error:', e); }
   };
 
-  // State: members = [{ id, file, from, ts }], seenUids = [...], ignoredFiles = [...]
+  // State schema:
+  // - library: permanent saved archive of every emailed/local image [{ id, file, from, ts }]
+  // - seenUids: IMAP UIDs already processed so past emails never replay into the live queue
+  // - deletedFiles: filenames explicitly deleted from the Saved Library by the user
+  // - autoSpawn: whether newly arriving live emails auto-spawn or wait in the queue
   const FILTER_VERSION = 3;
-  const state = Object.assign({ members: [], seenUids: [], ignoredFiles: [], filterVersion: 0 }, loadJson(stateFile, {}));
-  state.members = state.members.filter(m => fs.existsSync(path.join(inboxDir, m.file)));
+  const rawLoaded = loadJson(stateFile, {});
+  const state = Object.assign({
+    library: [],
+    members: [],
+    seenUids: [],
+    deletedFiles: [],
+    ignoredFiles: [],
+    autoSpawn: true,
+    filterVersion: FILTER_VERSION,
+  }, rawLoaded);
+
+  // Migrate any legacy `members` entries into permanent `library` without losing metadata
+  if (Array.isArray(state.members) && state.members.length > 0) {
+    const libByFile = new Set((state.library || []).map(x => x.file));
+    for (const m of state.members) {
+      if (m && m.file && !libByFile.has(m.file)) {
+        state.library.push({ id: m.id, file: m.file, from: m.from || 'Guest', ts: m.ts || Date.now() });
+        libByFile.add(m.file);
+      }
+    }
+  }
+  state.library = (state.library || []).filter(m => m && m.file && fs.existsSync(path.join(inboxDir, m.file)));
   if (state.filterVersion !== FILTER_VERSION) {
-    state.seenUids = []; // re-check recent emails under the new subject "." (text allowed) rule
     state.filterVersion = FILTER_VERSION;
   }
+
+  // Live session queue starts EMPTY on app launch so opening Mode 8 never replays past emails!
+  let pendingQueue = [];
+  let initialBootPollDone = false;
 
   const localConfigFile = path.join(__dirname, '.party-imap.json');
   const normalizePass = (host, pw) => {
@@ -281,37 +315,64 @@ function createPartyScraper({ inboxDir, stateFile, configFile }) {
   let lastError = '';
   let polling = false;
 
-  const syncLocalDroppedFiles = () => {
+  // Pick up all images in renderer/assets/party-inbox/ into the Saved Library.
+  // Pre-existing files on disk at startup go straight into Saved Library without queueing;
+  // brand-new files dropped into party-inbox/ while running also enter pendingQueue.
+  const syncLocalDroppedFiles = (enqueueNew = false) => {
     const exts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']);
-    const knownFiles = new Set(state.members.map(m => m.file));
-    const ignored = new Set(state.ignoredFiles || []);
+    const knownFiles = new Set(state.library.map(m => m.file));
+    const deleted = new Set(state.deletedFiles || []);
     let changed = false;
     for (const f of fs.readdirSync(inboxDir).sort()) {
       if (f.startsWith('.') || !exts.has(path.extname(f).toLowerCase())) continue;
-      if (knownFiles.has(f) || ignored.has(f)) continue;
-      const id = 'local_' + crypto.createHash('md5').update(f).digest('hex').slice(0, 10);
-      state.members.push({ id, file: f, from: 'local', ts: Date.now() });
+      if (knownFiles.has(f) || deleted.has(f)) continue;
+      let statTs = Date.now();
+      try { statTs = Math.round(fs.statSync(path.join(inboxDir, f)).mtimeMs); } catch {}
+      const uidMatch = f.match(/^uid_(\d+)_(\d+)/);
+      const id = uidMatch
+        ? `uid_${uidMatch[1]}_${uidMatch[2]}`
+        : ('local_' + crypto.createHash('md5').update(f).digest('hex').slice(0, 10));
+      const entry = { id, file: f, from: uidMatch ? 'Saved Email' : 'Local Drop', ts: statTs };
+      state.library.push(entry);
+      knownFiles.add(f);
+      if (enqueueNew) pendingQueue.push(entry);
       changed = true;
     }
-    if (changed) saveJson(stateFile, state);
+    if (changed) {
+      state.members = state.library;
+      saveJson(stateFile, state);
+    }
   };
 
+  // Initial disk scan on startup: archive existing files into Saved Library without queueing them!
+  syncLocalDroppedFiles(false);
+
+  const formatItem = (m) => ({
+    id: m.id,
+    file: m.file,
+    url: useFileUrls ? pathToFileURL(path.join(inboxDir, m.file)).href : ('assets/party-inbox/' + encodeURIComponent(m.file)),
+    from: m.from || 'Guest',
+    ts: m.ts || 0,
+  });
+
   const pollOnce = async () => {
-    syncLocalDroppedFiles();
+    syncLocalDroppedFiles(initialBootPollDone);
     const cfg = getConfig();
     if (!cfg.user || !cfg.pass) {
+      initialBootPollDone = true;
       status = 'awaiting email credentials';
       return;
     }
     if (polling) return;
     polling = true;
+    const isBootSync = !initialBootPollDone;
     try {
       const seenSet = new Set(state.seenUids.map(String));
       const { matched, checkedUids } = await fetchImapSingleImageEmails({
         host: cfg.host, port: cfg.port, user: cfg.user, pass: cfg.pass, seenUids: seenSet,
       });
       if (checkedUids.length > 0) {
-        const existingIds = new Set(state.members.map(m => m.id));
+        const existingIds = new Set(state.library.map(m => m.id));
         for (const u of checkedUids) seenSet.add(String(u));
         state.seenUids = [...seenSet];
         for (const em of matched) {
@@ -319,15 +380,24 @@ function createPartyScraper({ inboxDir, stateFile, configFile }) {
             const id = `uid_${em.uid}_${idx}`;
             if (existingIds.has(id)) return;
             const file = writePartyImage(inboxDir, id, im);
-            state.members.push({ id, file, from: em.from || '', ts: Date.now() });
+            const entry = { id, file, from: em.from || 'Guest', ts: Date.now() };
+            state.library.push(entry);
             existingIds.add(id);
+            // Only enqueue emails that arrive LIVE after app launch!
+            // Any historical emails discovered during initial boot sync are archived to Saved Library only.
+            if (!isBootSync) {
+              pendingQueue.push(entry);
+            }
           });
         }
+        state.members = state.library;
         saveJson(stateFile, state);
       }
+      initialBootPollDone = true;
       status = 'connected · watching INBOX (subject ".")';
       lastError = '';
     } catch (e) {
+      initialBootPollDone = true;
       status = 'IMAP error';
       lastError = e.message || String(e);
     } finally {
@@ -336,14 +406,19 @@ function createPartyScraper({ inboxDir, stateFile, configFile }) {
   };
 
   const timer = setInterval(pollOnce, 7000);
-  setTimeout(pollOnce, 800);
+  setTimeout(pollOnce, 600);
 
   return {
     getState: () => {
-      syncLocalDroppedFiles();
+      syncLocalDroppedFiles(initialBootPollDone);
       const cfg = getConfig();
+      const sortedLib = [...state.library].sort((a, b) => (b.ts || 0) - (a.ts || 0));
       return {
-        members: state.members.map(m => ({ id: m.id, url: 'assets/party-inbox/' + encodeURIComponent(m.file), from: m.from })),
+        library: sortedLib.map(formatItem),
+        queue: pendingQueue.map(formatItem),
+        // Legacy field kept empty/queue-scoped so nothing replays old library items automatically
+        members: sortedLib.map(formatItem),
+        autoSpawn: state.autoSpawn !== false,
         status,
         lastError,
         configured: !!(cfg.user && cfg.pass),
@@ -366,25 +441,46 @@ function createPartyScraper({ inboxDir, stateFile, configFile }) {
       pollOnce();
       return { ok: true };
     },
-    popLast: () => {
-      const last = state.members.pop();
-      if (last) {
-        state.ignoredFiles = state.ignoredFiles || [];
-        state.ignoredFiles.push(last.file);
-        try { fs.unlinkSync(path.join(inboxDir, last.file)); } catch {}
-        saveJson(stateFile, state);
+    dequeue: (id) => {
+      if (!id) pendingQueue.shift();
+      else {
+        const idx = pendingQueue.findIndex(x => x.id === id);
+        if (idx !== -1) pendingQueue.splice(idx, 1);
       }
-      return { removed: last ? last.id : null, count: state.members.length };
+      return { queueCount: pendingQueue.length };
+    },
+    clearQueue: () => {
+      const cleared = pendingQueue.length;
+      pendingQueue = [];
+      return { cleared, queueCount: 0 };
+    },
+    setAutoSpawn: (enabled) => {
+      state.autoSpawn = !!enabled;
+      saveJson(stateFile, state);
+      return { autoSpawn: state.autoSpawn };
+    },
+    deleteSaved: (id) => {
+      const idx = state.library.findIndex(m => m.id === id);
+      if (idx === -1) return { removed: null, count: state.library.length };
+      const [removed] = state.library.splice(idx, 1);
+      pendingQueue = pendingQueue.filter(q => q.id !== id);
+      state.deletedFiles = state.deletedFiles || [];
+      if (removed.file && !state.deletedFiles.includes(removed.file)) {
+        state.deletedFiles.push(removed.file);
+      }
+      try { fs.unlinkSync(path.join(inboxDir, removed.file)); } catch {}
+      state.members = state.library;
+      saveJson(stateFile, state);
+      return { removed: removed.id, count: state.library.length };
+    },
+    // Arena-only operations: NEVER delete saved photos from disk!
+    popLast: () => {
+      if (pendingQueue.length > 0) pendingQueue.pop();
+      return { ok: true, count: state.library.length, queueCount: pendingQueue.length };
     },
     wipeAll: () => {
-      state.ignoredFiles = state.ignoredFiles || [];
-      for (const m of state.members) {
-        state.ignoredFiles.push(m.file);
-        try { fs.unlinkSync(path.join(inboxDir, m.file)); } catch {}
-      }
-      state.members = [];
-      saveJson(stateFile, state);
-      return { count: 0 };
+      pendingQueue = [];
+      return { ok: true, count: state.library.length, queueCount: 0 };
     },
     stop: () => clearInterval(timer),
   };

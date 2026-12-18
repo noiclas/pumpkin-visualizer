@@ -9,6 +9,10 @@ contextBridge.exposeInMainWorld('vizApp', {
   listFaces: () => ipcRenderer.sendSync('faces:list'),
   partyState: () => ipcRenderer.invoke('party:state'),
   savePartyConfig: cfg => ipcRenderer.invoke('party:config', cfg),
+  dequeuePartyItem: id => ipcRenderer.invoke('party:dequeue', id),
+  clearPartyQueue: () => ipcRenderer.invoke('party:clearQueue'),
+  setPartyAutoSpawn: flag => ipcRenderer.invoke('party:setAutoSpawn', flag),
+  deletePartySaved: id => ipcRenderer.invoke('party:deleteSaved', id),
   popPartyMember: () => ipcRenderer.invoke('party:pop'),
   wipeParty: () => ipcRenderer.invoke('party:wipe'),
 });
