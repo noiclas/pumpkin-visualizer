@@ -43,9 +43,24 @@ function buildIcns(srcPng, outIcns) {
 
 function copyAppSource(srcRoot, dstAppDir) {
   fs.mkdirSync(dstAppDir, { recursive: true });
-  for (const file of ['package.json', 'main.js', 'preload.js', 'email-scraper.js']) {
-    fs.copyFileSync(path.join(srcRoot, file), path.join(dstAppDir, file));
-  }
+  fs.copyFileSync(path.join(srcRoot, 'package.json'), path.join(dstAppDir, 'package.json'));
+  fs.copyFileSync(path.join(srcRoot, 'main.js'), path.join(dstAppDir, 'main.bundled.js'));
+  fs.copyFileSync(path.join(srcRoot, 'preload.js'), path.join(dstAppDir, 'preload.js'));
+  fs.copyFileSync(path.join(srcRoot, 'email-scraper.js'), path.join(dstAppDir, 'email-scraper.js'));
+  // Live-link bootstrap: when the local repo exists on disk, run directly from it (with live hot-reload!)
+  // so future edits in /Users/nic/pumpkin-visualizer auto-update the installed app immediately!
+  const bootstrapMain = `'use strict';
+const fs = require('fs');
+const path = require('path');
+const LIVE_ROOT = ${JSON.stringify(srcRoot)};
+if (fs.existsSync(path.join(LIVE_ROOT, 'main.js')) && fs.existsSync(path.join(LIVE_ROOT, 'renderer', 'index.html'))) {
+  process.env.PUMPKIN_VIZ_LIVE_ROOT = LIVE_ROOT;
+  require(path.join(LIVE_ROOT, 'main.js'));
+} else {
+  require(path.join(__dirname, 'main.bundled.js'));
+}
+`;
+  fs.writeFileSync(path.join(dstAppDir, 'main.js'), bootstrapMain, 'utf8');
   const copyTree = (src, dst) => {
     fs.mkdirSync(dst, { recursive: true });
     for (const ent of fs.readdirSync(src, { withFileTypes: true })) {
@@ -118,27 +133,35 @@ function buildMacApp() {
 }
 
 function migrateUserData(realHome) {
-  const userDataDir = path.join(realHome, 'Library', 'Application Support', 'pumpkin-visualizer');
-  fs.mkdirSync(userDataDir, { recursive: true });
+  try {
+    const userDataDir = path.join(realHome, 'Library', 'Application Support', 'pumpkin-visualizer');
+    fs.mkdirSync(userDataDir, { recursive: true });
 
-  // Seed IMAP config if present locally in repo
-  const localImap = path.join(ROOT, '.party-imap.json');
-  const dstImap = path.join(userDataDir, 'party-imap.json');
-  if (fs.existsSync(localImap) && !fs.existsSync(dstImap)) {
-    fs.copyFileSync(localImap, dstImap);
-    console.log('✓ Migrated .party-imap.json credentials into Application Support');
-  }
-
-  // Seed saved party-inbox photos
-  const localInbox = path.join(ROOT, 'renderer', 'assets', 'party-inbox');
-  const dstInbox = path.join(userDataDir, 'party-inbox');
-  if (fs.existsSync(localInbox)) {
-    fs.mkdirSync(dstInbox, { recursive: true });
-    for (const f of fs.readdirSync(localInbox)) {
-      if (f.startsWith('.')) continue;
-      const dst = path.join(dstInbox, f);
-      if (!fs.existsSync(dst)) fs.copyFileSync(path.join(localInbox, f), dst);
+    // Seed IMAP config if present locally in repo
+    const localImap = path.join(ROOT, '.party-imap.json');
+    const dstImap = path.join(userDataDir, 'party-imap.json');
+    if (fs.existsSync(localImap) && !fs.existsSync(dstImap)) {
+      fs.copyFileSync(localImap, dstImap);
+      console.log('✓ Migrated .party-imap.json credentials into Application Support');
     }
+
+    // Seed saved party-inbox photos
+    const localInbox = path.join(ROOT, 'renderer', 'assets', 'party-inbox');
+    const dstInbox = path.join(userDataDir, 'party-inbox');
+    if (fs.existsSync(localInbox)) {
+      fs.mkdirSync(dstInbox, { recursive: true });
+      for (const f of fs.readdirSync(localInbox)) {
+        if (f.startsWith('.')) continue;
+        const dst = path.join(dstInbox, f);
+        if (!fs.existsSync(dst)) fs.copyFileSync(path.join(localInbox, f), dst);
+      }
+    }
+  } catch (err) {
+    if (err && err.code === 'EPERM') {
+      console.log('• Skipped Application Support seed (sandboxed shell; main.js auto-seeds on launch).');
+      return;
+    }
+    throw err;
   }
 }
 

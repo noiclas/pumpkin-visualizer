@@ -148,12 +148,13 @@
 <div id="ephud">
   <span class="ep-pill" id="epHudCounts">Plaza: 0 · Queue: 0 · Saved: 0</span>
   <button id="epBtnDrawer"><kbd>G</kbd> Saved Photos &amp; Queue</button>
-  <span><kbd>Enter</kbd> Next</span>
+  <span><kbd>Enter</kbd> Spawn</span>
   <span><kbd>Q</kbd> Clear Q</span>
   <span><kbd>P</kbd> <b id="epHudAuto">AUTO</b></span>
   <span><kbd>R</kbd> Random</span>
   <span><kbd>⌫</kbd> Undo</span>
-  <span><kbd>X</kbd> Clear Plaza</span>
+  <span><kbd>X</kbd> Clear</span>
+  <span><kbd>H</kbd> Hide</span>
 </div>
 <div id="epdrawer">
   <div class="epd-head">
@@ -202,12 +203,12 @@
         <option value="findmii">7 — PS2 Crowd (Find the Mii)</option>
         <option value="party">8 — Email Party (subject ".")</option>
         <option value="plane">9 — Boeing 777 + Titan (3D)</option>
-        <option value="currents">[ — Currents Interactive ASCII</option>
+        <option value="currents">[ — Interactive ASCII (Currents / Marble Madness)</option>
       </select>
       <div class="keys">0  toad+kraken   1  beat dot       2  spectrum
 3  pumpkin       4  head-banger    5  MilkDrop
 6  MD + guy      7  PS2 crowd      8  email party
-9  777 + Titan   [  Currents ASCII (M mode · C palette)
+9  777 + Titan   [  ASCII scenes (N/P scene · M mode · C palette)
 Mode 8: G saved photos · Q clear queue · P pause · R random
 Space / O  POV (0) · follow/orbit (7 & 8)   B / T  board
 F  fullscreen    H  HUD            Esc  setup</div>
@@ -226,6 +227,13 @@ F  fullscreen    H  HUD            Esc  setup</div>
 
 <script>
 'use strict';
+// Prevent split-second Setup Menu flash on live hot-reload or Cmd+R when an audio session is already active
+try {
+  if (sessionStorage.getItem('viz-active-session')) {
+    document.getElementById('ui').classList.add('hidden');
+    document.body.classList.remove('ui');
+  }
+} catch {}
 /* =================================================================
    AUDIO  — low-latency capture + analysis
    ================================================================= */
@@ -1040,7 +1048,7 @@ function buildBoard() {
     <span class="bd-btns"><button id="bdReset">Reset all</button><button id="bdCopy">Copy JSON</button><button id="bdPaste">Paste JSON</button><button id="bdClose">B ✕</button></span>`;
   el.appendChild(head);
   const modes = document.createElement('div'); modes.className = 'bd-modes';
-  [['toad', '0 Toad+Kraken'], ['calibrate', '1 Beat'], ['spectrum', '2 Spectrum'], ['pumpkin', '3 Painter'], ['headbang', '4 Head-banger'], ['milkdrop', '5 MilkDrop'], ['mdguy', '6 MilkDrop+guy'], ['findmii', '7 PS2 Crowd'], ['party', '8 Party'], ['plane', '9 Plane'], ['currents', '[ Currents ASCII']]
+  [['toad', '0 Toad+Kraken'], ['calibrate', '1 Beat'], ['spectrum', '2 Spectrum'], ['pumpkin', '3 Painter'], ['headbang', '4 Head-banger'], ['milkdrop', '5 MilkDrop'], ['mdguy', '6 MilkDrop+guy'], ['findmii', '7 PS2 Crowd'], ['party', '8 Party'], ['plane', '9 Plane'], ['currents', '[ ASCII Scenes']]
     .forEach(([m, l]) => { const b = document.createElement('button'); b.textContent = l; b.dataset.mode = m; b.onclick = () => setMode(m); modes.appendChild(b); });
   el.appendChild(modes);
   const status = document.createElement('div'); status.id = 'bdStatus'; status.className = 'bd-status'; el.appendChild(status);
@@ -2036,6 +2044,47 @@ function loadScript(src) {
   });
 }
 
+function sanitizeMilkdropPresets(presets) {
+  const fixUintIdx = s => typeof s === 'string'
+    ? s.replace(/\[uint\((\d+)\)\]/g, '[$1]').replace(/\[(\d+)u\]/g, '[$1]')
+    : s;
+  for (const [name, p] of Object.entries(presets)) {
+    if (!p) continue;
+    if (p.warp) p.warp = fixUintIdx(p.warp);
+    if (p.comp) p.comp = fixUintIdx(p.comp);
+    // Repair upstream broken #15 mashup (missing Lorenz q14..q17/q32 caused 175 additive shapes + 1/0 center singularity to white-out)
+    if (name.includes('Why The Sky Looks Diffrent Today')) {
+      if (typeof p.frame_eqs_str === 'string' && !p.frame_eqs_str.includes('a.q14=')) {
+        p.frame_eqs_str += ';a.q14=10;a.q15=28;a.q16=2.6667;a.q17=0.036;a.q32=a.time;';
+      }
+      if (p.shapes && p.shapes[0] && p.shapes[0].baseVals) {
+        p.shapes[0].baseVals.a = 0.16;
+        p.shapes[0].baseVals.border_a = 0.22;
+        if (typeof p.shapes[0].frame_eqs_str === 'string') {
+          p.shapes[0].frame_eqs_str = p.shapes[0].frame_eqs_str
+            .replace('?a.q11:a.xx1', '?(a.q11||0.15):a.xx1')
+            .replace('?a.q12:a.yy1', '?(a.q12||0.12):a.yy1')
+            .replace('?a.q13:a.zz1', '?(a.q13||14.0):a.zz1');
+        }
+      }
+      if (typeof p.comp === 'string') {
+        p.comp = p.comp
+          .replace(/inversesqrt\(dot \(uv_1, uv_1\)\)/g, 'inversesqrt(max(1e-4, dot(uv_1, uv_1)))')
+          .replace(/sqrt\(dot \(uv_1, uv_1\)\)/g, 'sqrt(max(1e-4, dot(uv_1, uv_1)))');
+      }
+    }
+    // Repair upstream broken #23 Mandelbox raymarcher (8-bit RGBA8 depth buffer jammed below 0.5/255 LSB decay -> permanent black screen)
+    if (name.includes('organic12-3d-2')) {
+      if (typeof p.init_eqs_str === 'string') {
+        p.init_eqs_str = p.init_eqs_str.replace('a.q8=randint(2)-1;', 'a.q8=-1;');
+      }
+      if (typeof p.warp === 'string') {
+        p.warp = p.warp.replace('tmpvar_50.z = (q14 / 6.0);', 'tmpvar_50.z = max(0.0055, (q14 / 6.0));');
+      }
+    }
+  }
+}
+
 async function initMilkdrop() {
   MD.loading = true;
   try { for (const u of BC_URLS) await loadScript(u); }
@@ -2043,9 +2092,10 @@ async function initMilkdrop() {
   MD.lib = window.butterchurn.default || window.butterchurn;
   const P = window.butterchurnPresets.default || window.butterchurnPresets;
   MD.presets = P.getPresets();
+  sanitizeMilkdropPresets(MD.presets);
+  // Keep all 100 bundled presets in deterministic 1..100 order so advancing always steps cleanly by +1!
   MD.rawNames = Object.keys(MD.presets);
   MD.names = MD.rawNames.slice();
-  for (let i = MD.names.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [MD.names[i], MD.names[j]] = [MD.names[j], MD.names[i]]; }
 }
 
 // butterchurn works in canvas pixels; cap the ratio at 1.5 to keep big retina screens smooth
@@ -2057,7 +2107,9 @@ function mdSize() {
 addEventListener('resize', () => { if (MD.viz) { const [w, h] = mdSize(); MD.viz.setRendererSize(w, h); } });
 
 function updateMdLabelText() {
-  if (MODE === 'plane' && PL.presetName) {
+  if (MODE === 'currents') {
+    mdLabel.textContent = `[ASCII #${CA.sceneIdx + 1}/${CA_SCENE_NAMES.length} · ${CA_SCENE_NAMES[CA.sceneIdx]}]  ${CA_MODE_NAMES[CA.renderMode]} · ${CA_PALETTE_NAMES[CA.paletteIdx]}   (N/P: scene · M: glyph · C: palette · -/+: size)`;
+  } else if (MODE === 'plane' && PL.presetName) {
     const pk = MD.rawNames.length ? MD.rawNames.indexOf(PL.presetName) + 1 : 16;
     mdLabel.textContent = `#${pk}/${MD.rawNames.length || '?'}  ${PL.presetName}`;
   } else if (MODE === 'toad' && KR.presetName) {
@@ -2073,7 +2125,7 @@ function updateMdLabelText() {
 function toggleMdTitle() {
   MD.pinTitle = !MD.pinTitle;
   clearTimeout(MD.labelTimer);
-  if (MD.pinTitle && (MD_MODES.includes(MODE) || MODE === 'plane' || MODE === 'toad')) {
+  if (MD.pinTitle && (MD_MODES.includes(MODE) || MODE === 'plane' || MODE === 'toad' || MODE === 'currents')) {
     updateMdLabelText();
     mdLabel.style.opacity = 1;
   } else {
@@ -2085,7 +2137,9 @@ function mdLoad(i, blend) {
   const n = MD.names.length;
   MD.idx = ((i % n) + n) % n;
   const name = MD.names[MD.idx];
-  MD.viz.loadPreset(MD.presets[name], blend);
+  // Hard-cut into depth-buffer raymarcher presets like #23 so prior RGB colours don't jam their Z-buffer
+  const actualBlend = name.includes('organic12-3d-2') ? 0 : blend;
+  MD.viz.loadPreset(MD.presets[name], actualBlend);
   MD.lastSwitch = performance.now() / 1000;
   updateMdLabelText();
   mdLabel.style.opacity = 1; clearTimeout(MD.labelTimer);
@@ -2252,7 +2306,7 @@ async function loadFaceTextures(T) {
       const t = await loader.loadAsync(p);
       t.colorSpace = T.SRGBColorSpace;
       t.magFilter = T.NearestFilter;
-      items.push({ tex: t, isPumpkin: /pumpkin/i.test(p) });
+      items.push({ tex: t, isPumpkin: /pumpkin/i.test(decodeURIComponent(p.split('/').pop() || '')) });
     } catch (_) {}
   }
   if (!items.length) for (let i = 0; i < 6; i++) items.push({ tex: makeFallbackFaceTex(T, i), isPumpkin: false });
@@ -2895,7 +2949,7 @@ const glc5 = document.getElementById('gl5');
 const EP = {
   ready: false, loading: false, failed: false,
   guys: [], texCache: new Map(), library: [], queuedIds: new Set(), spawnQueue: [], spawning: null,
-  autoSpawn: true, drawerOpen: false, selectedIdx: 0, uiSig: '',
+  autoSpawn: true, drawerOpen: false, menuHidden: false, selectedIdx: 0, uiSig: '',
   fried: 0, hue: 0, dropBlast: 0, orbitAng: 0,
   pollTimer: 0, polling: false, statusText: 'empty · email an image with subject "."',
   cfgHost: 'imap.gmail.com', cfgUser: '', confetti: [],
@@ -2913,7 +2967,8 @@ async function loadPartyTex(url) {
 
 function updatePartyHudAndDrawer(forceRenderGrid = false) {
   const hudEl = document.getElementById('ephud');
-  const showHud = (MODE === 'party') && ui.classList.contains('hidden');
+  const inParty = (MODE === 'party') && ui.classList.contains('hidden');
+  const showHud = inParty && !EP.menuHidden;
   if (hudEl) hudEl.classList.toggle('show', showHud);
   const countsEl = document.getElementById('epHudCounts');
   if (countsEl) countsEl.textContent = `Plaza: ${EP.guys.length} · Queue: ${EP.spawnQueue.length} · Saved: ${EP.library.length}`;
@@ -2998,8 +3053,27 @@ function updatePartyHudAndDrawer(forceRenderGrid = false) {
 }
 
 function togglePartyDrawer(open = !EP.drawerOpen) {
+  if (open) EP.menuHidden = false;
   EP.drawerOpen = open;
+  if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur();
   updatePartyHudAndDrawer(true);
+}
+
+function finishActivePartySpawnNow() {
+  if (!EP.spawning) return;
+  const sm = EP.spawning.mii;
+  if (sm) {
+    sm.root.visible = true;
+    const ang = Math.random() * Math.PI * 2, rad = 1.8 + Math.random() * 4.2;
+    sm.x = Math.cos(ang) * rad; sm.z = Math.sin(ang) * rad; sm.y = 0; sm.vy = 2.8;
+    sm.state = 'dance'; sm.timer = 3.0;
+    sm.root.position.set(sm.x, sm.y, sm.z);
+  }
+  EP.spawning = null;
+  if (EP.spawnBeam) EP.spawnBeam.material.opacity = 0;
+  if (EP.spot) EP.spot.intensity = 0;
+  if (EP.envelope) EP.envelope.visible = false;
+  setPartyToast('hide');
 }
 
 async function spawnSavedPartyPhoto(item, { instant = false } = {}) {
@@ -3008,9 +3082,9 @@ async function spawnSavedPartyPhoto(item, { instant = false } = {}) {
   if (!EP.ready || !EP.T) return;
   try {
     const tex = await loadPartyTex(item.url);
-    const entry = { id: item.id + '_' + Date.now(), url: item.url, tex, from: item.from || 'Saved Guest', isPumpkin: /pumpkin/i.test(item.url) };
+    const entry = { id: item.id + '_' + Date.now(), url: item.url, tex, from: item.from || 'Saved Guest', isPumpkin: false };
     if (instant) {
-      const m = buildBlockyMii(EP.T, { tex: entry.tex, isPumpkin: entry.isPumpkin }, EP.seqIdx++);
+      const m = buildBlockyMii(EP.T, { tex: entry.tex, isPumpkin: false }, EP.seqIdx++);
       m.partyId = entry.id;
       const ang = Math.random() * Math.PI * 2, rad = 2.0 + Math.random() * 6.5;
       m.x = Math.cos(ang) * rad; m.z = Math.sin(ang) * rad; m.y = 3.6; m.vy = 1.5;
@@ -3019,10 +3093,9 @@ async function spawnSavedPartyPhoto(item, { instant = false } = {}) {
       m.root.position.set(m.x, m.y, m.z);
       EP.scene.add(m.root);
       EP.guys.push(m);
-    } else if (!EP.spawning) {
-      triggerPartySpawn(entry);
     } else {
-      EP.spawnQueue.push(entry);
+      if (EP.spawning) finishActivePartySpawnNow();
+      triggerPartySpawn(entry);
     }
     updatePartyHudAndDrawer();
   } catch (err) { console.warn('Could not spawn saved photo:', err); }
@@ -3035,10 +3108,36 @@ function spawnRandomSavedPartyPhoto(instant = false) {
   spawnSavedPartyPhoto(EP.library[idx], { instant });
 }
 
-function spawnNextFromPartyQueue() {
-  if (EP.spawning || EP.spawnQueue.length === 0) return;
-  triggerPartySpawn(EP.spawnQueue.shift());
-  updatePartyHudAndDrawer(true);
+async function spawnNextFromPartyQueue(instant = false) {
+  if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur();
+  if (!EP.ready) { await initParty(); }
+  if (!EP.library.length && !EP.spawnQueue.length) { await pollPartyInbox(true); }
+  if (EP.spawning) finishActivePartySpawnNow();
+  if (EP.spawnQueue.length > 0) {
+    const nextItem = EP.spawnQueue.shift();
+    if (instant) {
+      const m = buildBlockyMii(EP.T, { tex: nextItem.tex, isPumpkin: false }, EP.seqIdx++);
+      m.partyId = nextItem.id;
+      const ang = Math.random() * Math.PI * 2, rad = 2.0 + Math.random() * 6.0;
+      m.x = Math.cos(ang) * rad; m.z = Math.sin(ang) * rad; m.y = 3.4; m.vy = 1.5;
+      m.state = 'dance'; m.timer = 3.2;
+      m.root.position.set(m.x, m.y, m.z);
+      EP.scene.add(m.root);
+      EP.guys.push(m);
+    } else {
+      triggerPartySpawn(nextItem);
+    }
+    updatePartyHudAndDrawer(true);
+    return;
+  }
+  // When incoming queue is empty, Enter spawns the highlighted Saved Photo & advances selection!
+  if (EP.library.length > 0) {
+    const idx = ((EP.selectedIdx || 0) % EP.library.length + EP.library.length) % EP.library.length;
+    const chosen = EP.library[idx];
+    EP.selectedIdx = (idx + 1) % EP.library.length;
+    await spawnSavedPartyPhoto(chosen, { instant });
+    updatePartyHudAndDrawer(true);
+  }
 }
 
 async function togglePartyAutoSpawn(next = !EP.autoSpawn) {
@@ -3096,7 +3195,7 @@ async function pollPartyInbox(force = false) {
         EP.queuedIds.add(m.id);
         try {
           const tex = await loadPartyTex(m.url);
-          EP.spawnQueue.push({ id: m.id, url: m.url, tex, from: m.from || '', isPumpkin: /pumpkin/i.test(m.url) });
+          EP.spawnQueue.push({ id: m.id, url: m.url, tex, from: m.from || '', isPumpkin: false });
           if (window.vizApp && window.vizApp.dequeuePartyItem) await window.vizApp.dequeuePartyItem(m.id);
         } catch (err) { console.warn('party image load failed', m.url, err); }
       }
@@ -3319,7 +3418,7 @@ async function initParty() {
 }
 
 function triggerPartySpawn(item) {
-  const m = buildBlockyMii(EP.T, { tex: item.tex, isPumpkin: item.isPumpkin }, EP.seqIdx++);
+  const m = buildBlockyMii(EP.T, { tex: item.tex, isPumpkin: false }, EP.seqIdx++);
   m.partyId = item.id;
   m.x = 0; m.z = 0; m.y = 0.85; m.vy = 0; m.yaw = 0; m.camYaw = 0;
   m.state = 'celebrate'; m.timer = 5.6;
@@ -7841,24 +7940,55 @@ addEventListener('resize', () => {
 });
 
 /* =================================================================
-   MODE [ — TAME IMPALA "CURRENTS" INTERACTIVE MOVING ASCII ART
-   WebGL2 real-time ASCII tribute inspired by Robert Beatty's cover &
-   Steam Workshop #3852680802: 3 ASCII glyph modes (M), 5 palettes (C),
-   cell size (-/=), draggable/flickable chrome sphere, cursor swirl & ripples.
+   MODE [ — INTERACTIVE MOVING WEBGL2 ASCII SCENES (N / P SCENE SWITCH)
+   Scene #1/2: Tame Impala "Currents" Op-Art (Robert Beatty / Steam #3852680802)
+   Scene #2/2: "Marble Madness" Lightweight Downward-Wrapping Stage —
+               Preloaded 128x128 periodic vertical descent course (8 distinct
+               sections: checkerboard spire vista, raised hollow square bunkers,
+               aerial sky-bridge & detached purple funnels, sunken half-pipe
+               trench, slalom chasms & floating 2x2 abyss pillars). Evaluated
+               once per ASCII cell via an analytic 22-step static DDA, with
+               subtle high-attenuation beat ripples strictly isolated to the
+               connected surface under the marble.
+   Controls: N / P switch ASCII scene · M glyph mode · C level palette · -/= size
+             Space beat-ripple burst · drag/flick marble · click map ripple
    ================================================================= */
 const glc7 = document.getElementById('gl7');
+const MM_MAP_SIZE = 128;
+const MM_TRAIL_SIZE = 128;
+const MM_MAX_RIPS = 3;
+
 const CA = {
-  ready: false, failed: false, gl: null, prog: null, vao: null, atlasTex: null,
-  renderMode: 0, // 0 = Hybrid Flow directional glyphs, 1 = Classic Ramp, 2 = Dense 70-Char
-  paletteIdx: 0, // 0 = Currents Original, 1 = Let It Happen, 2 = Eventually, 3 = Less I Know, 4 = Silver Zine
+  ready: false, failed: false, gl: null,
+  cellProg: null, prog: null, vao: null, atlasTex: null,
+  mmMapTex: null, mmTrailTex: null, cellTex: null, cellFbo: null,
+  cellCols: 0, cellRows: 0,
+  mmMapData: new Uint8Array(MM_MAP_SIZE * MM_MAP_SIZE * 4),
+  mmTrailData: new Uint8Array(MM_TRAIL_SIZE * MM_TRAIL_SIZE * 4),
+  sceneIdx: 0,   // 0 = Currents Op-Art, 1 = Marble Madness
+  renderMode: 0, // 0 = Hybrid Architectural/Flow Glyphs, 1 = Classic Ramp, 2 = Dense 70-Char
+  paletteIdx: 0, // 0 = Aerial Cyan/Navy, 1 = Beginner Gold/Orange, 2 = Ultimate Lime/Red, 3 = Phosphor/Neon, 4 = Silver Mono
   cellPx: 12,
   flowPhase: 0, beatPulse: 0, dropWave: 0, bassSplit: 0, midTurb: 0,
-  // Draggable & flickable chrome sphere in normalized aspect-corrected coords
+  // Scene 0: Draggable & flickable chrome sphere in normalized aspect-corrected coords
   ballX: 0.04, ballY: -0.02, ballVx: 0, ballVy: 0, dragging: false,
   lastPtrX: 0, lastPtrY: 0,
-  // Cursor vortex swirl
+  // Scene 1: Single Marble Madness ball + downward-scrolling bird's-eye isometric camera
+  mmBall: {
+    x: 115.5, y: 111.5, vx: 0.0, vy: 0.0, rb: 0.76,
+    wpIdx: 1, spinX: 0.0, spinY: 0.0, huePhase: 0.0,
+    prevX: 115.5, prevY: 111.5,
+  },
+  mmCam: { x: 115.0, y: 111.0, h: 24.0 },
+  mmDragging: false,
+  // [bx, by, age, amp, surfId]
+  mmRipples: Array.from({ length: MM_MAX_RIPS }, () => [0, 0, 99, 0, 1]),
+  mmRipCursor: 0,
+  mmRipBuf: new Float32Array(MM_MAX_RIPS * 4),
+  mmRipSurfBuf: new Int32Array(4),
+  // Cursor vortex swirl (Scene 0)
   ptrX: 0, ptrY: 0, ptrVx: 0, ptrVy: 0, ptrActive: 0,
-  // Up to 4 expanding click/beat/drop shockwave ripples: [x, y, age, amp]
+  // Scene 0 shockwave ripples: [x, y, age, amp]
   ripples: [
     [0.04, -0.02, 99, 0],
     [0, 0, 99, 0],
@@ -7869,8 +7999,346 @@ const CA = {
   toastTimer: 0,
 };
 
-const CA_MODE_NAMES = ['Hybrid Flow Glyphs', 'Classic Density Ramp', 'Dense 70-Char Typography'];
-const CA_PALETTE_NAMES = ['Currents Original', 'Let It Happen (Amber/Violet)', 'Eventually (Cyan/Magenta)', 'Phosphor Wave', 'Silver Zine Mono'];
+const CA_SCENE_NAMES = ['Currents Op-Art', 'Marble Madness'];
+const CA_MODE_NAMES = ['Hybrid Architectural ASCII', 'Classic Density Ramp', 'Dense 70-Char Typography'];
+const CA_PALETTE_NAMES = [
+  'Aerial (Cyan / Navy Cliffs)',
+  'Beginner (Gold / Orange Cliffs)',
+  'Ultimate (Chartreuse / Crimson)',
+  'Phosphor Arcade',
+  'Silver Zine Mono',
+];
+
+// Continuous downward-descending waypoints across 8 sections (wraps seamlessly by +128 tiles & +32 height)
+const MM_WAYPOINTS = [];
+
+function mmWrapCoord(t) {
+  return ((t % MM_MAP_SIZE) + MM_MAP_SIZE) % MM_MAP_SIZE;
+}
+
+function mmSetTile(tx, ty, zWorld, slope = 0, mat = 0) {
+  const hRel = zWorld - 0.125 * (tx + ty);
+  const rByte = Math.max(1, Math.min(254, Math.round((hRel + 14.0) * 8.0)));
+  const wx = mmWrapCoord(tx), wy = mmWrapCoord(ty);
+  const o = (wy * MM_MAP_SIZE + wx) * 4;
+  CA.mmMapData[o]     = rByte;
+  CA.mmMapData[o + 1] = slope;
+  CA.mmMapData[o + 2] = mat;
+  CA.mmMapData[o + 3] = 1;
+}
+
+function mmClearTile(tx, ty) {
+  const wx = mmWrapCoord(tx), wy = mmWrapCoord(ty);
+  const o = (wy * MM_MAP_SIZE + wx) * 4;
+  CA.mmMapData[o] = 0; CA.mmMapData[o + 1] = 0; CA.mmMapData[o + 2] = 0; CA.mmMapData[o + 3] = 0;
+}
+
+function mmFillRect(x0, y0, x1, y1, zWorld, slope = 0, mat = 0) {
+  for (let ty = y0; ty <= y1; ty++) {
+    for (let tx = x0; tx <= x1; tx++) mmSetTile(tx, ty, zWorld, slope, mat);
+  }
+}
+
+function assignMarbleSurfaceIds() {
+  const W = MM_MAP_SIZE;
+  const d = CA.mmMapData;
+  const comp = new Int32Array(W * W);
+
+  const tileMidZ = (tx, ty) => {
+    const wx = mmWrapCoord(tx), wy = mmWrapCoord(ty);
+    const o = (wy * W + wx) * 4;
+    if (d[o] === 0) return null;
+    const hRel = d[o] * 0.125 - 14.0;
+    const sm = d[o + 1];
+    const slopeMid = (sm >= 1 && sm <= 4) ? 0.5 : 0.0;
+    return 0.125 * (tx + ty) + hRel + slopeMid;
+  };
+
+  const flood = (seedWx, seedWy, surfId) => {
+    const qx = [seedWx], qy = [seedWy];
+    comp[seedWy * W + seedWx] = surfId;
+    while (qx.length > 0) {
+      const wx = qx.pop(), wy = qy.pop();
+      const zA = tileMidZ(wx, wy);
+      const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (let i = 0; i < 4; i++) {
+        const nx = wx + dirs[i][0], ny = wy + dirs[i][1];
+        const nwx = mmWrapCoord(nx), nwy = mmWrapCoord(ny);
+        const idx = nwy * W + nwx;
+        if (comp[idx] !== 0 || d[idx * 4] === 0) continue;
+        const zB = tileMidZ(nx, ny);
+        if (zB !== null && Math.abs(zA - zB) <= 1.35) {
+          comp[idx] = surfId;
+          qx.push(nwx); qy.push(nwy);
+        }
+      }
+    }
+  };
+
+  // Seed 1 = main continuous downward track; 2..254 = isolated pillars, chasms, raised bunkers & funnels
+  let nextId = 1;
+  flood(115, 111, nextId++);
+  for (let wy = 0; wy < W; wy++) {
+    for (let wx = 0; wx < W; wx++) {
+      const idx = wy * W + wx;
+      if (d[idx * 4] !== 0 && comp[idx] === 0) {
+        flood(wx, wy, Math.min(254, nextId++));
+      }
+    }
+  }
+  for (let i = 0; i < W * W; i++) {
+    d[i * 4 + 3] = d[i * 4] === 0 ? 0 : comp[i];
+  }
+}
+
+function buildMarbleMadnessCourse() {
+  CA.mmMapData.fill(0);
+  MM_WAYPOINTS.length = 0;
+
+  for (let p = 0; p < 4; p++) {
+    const ox = 96 - 32 * p, oy = 96 - 32 * p;
+    const zA = 24.0 - 8.0 * p;
+    const zB = zA - 4.0;
+
+    // Terrace A (upper plaza/bridge in pair p)
+    if (p === 0) {
+      // Section 1: Beginner Checkerboard Vista + Twin Pit Cutout + Central Spire Pit
+      mmFillRect(ox + 4, oy + 2, ox + 21, oy + 17, zA, 0, 1);
+      mmClearTile(ox + 7, oy + 13); mmClearTile(ox + 8, oy + 13);
+      mmClearTile(ox + 7, oy + 14); mmClearTile(ox + 8, oy + 14);
+      mmFillRect(ox + 7, oy + 15, ox + 9, oy + 15, zA + 0.5, 0, 3);
+      mmFillRect(ox + 11, oy + 8, ox + 15, oy + 12, zA - 4.5, 0, 0);
+      mmSetTile(ox + 12, oy + 10, zA - 2.5, 5, 7);
+      mmSetTile(ox + 14, oy + 10, zA - 2.5, 5, 7);
+      mmFillRect(ox + 11, oy + 13, ox + 15, oy + 13, zA + 0.5, 0, 3);
+      for (let tx = ox + 5; tx <= ox + 8; tx++) mmSetTile(tx, oy + 5, zA, 0, 4);
+      MM_WAYPOINTS.push([ox + 19.5, oy + 15.5], [ox + 18.5, oy + 5.5], [ox + 5.5, oy + 5.5]);
+    } else if (p === 1) {
+      // Section 3: Aerial Narrow Cliffside Sky-Bridge + Detached Purple Funnel
+      mmFillRect(ox + 16, oy + 11, ox + 21, oy + 17, zA, 0, 0);
+      mmFillRect(ox + 17, oy + 4, ox + 20, oy + 11, zA, 0, 0);
+      mmFillRect(ox + 4, oy + 4, ox + 20, oy + 7, zA, 0, 0);
+      mmFillRect(ox + 23, oy + 6, ox + 25, oy + 8, zA, 6, 6);
+      MM_WAYPOINTS.push([ox + 19.0, oy + 15.0], [ox + 18.8, oy + 5.8], [ox + 5.5, oy + 5.8]);
+    } else if (p === 2) {
+      // Section 5: Checkerboard Slalom Chasms with Red Safety Curbs
+      mmFillRect(ox + 4, oy + 2, ox + 21, oy + 17, zA, 0, 1);
+      for (let ty = oy + 10; ty <= oy + 13; ty++) {
+        for (let tx = ox + 10; tx <= ox + 14; tx++) mmClearTile(tx, ty);
+      }
+      mmFillRect(ox + 10, oy + 14, ox + 14, oy + 14, zA + 0.5, 0, 3);
+      for (let ty = oy + 2; ty <= oy + 4; ty++) {
+        for (let tx = ox + 12; tx <= ox + 16; tx++) mmClearTile(tx, ty);
+      }
+      MM_WAYPOINTS.push([ox + 19.5, oy + 15.5], [ox + 18.0, oy + 7.5], [ox + 5.5, oy + 5.8]);
+    } else {
+      // Section 7: Center Hollow Bunker Plaza + Detached Funnel Overlook
+      mmFillRect(ox + 4, oy + 2, ox + 21, oy + 17, zA, 0, 0);
+      mmFillRect(ox + 11, oy + 8, ox + 15, oy + 12, zA + 2.0, 0, 5);
+      mmFillRect(ox + 12, oy + 9, ox + 14, oy + 11, zA - 2.25, 0, 0);
+      mmFillRect(ox + 23, oy + 8, ox + 25, oy + 10, zA, 6, 6);
+      MM_WAYPOINTS.push([ox + 19.5, oy + 15.5], [ox + 18.5, oy + 5.5], [ox + 5.5, oy + 5.8]);
+    }
+
+    // Down-Left (-x) 4-Tile Speed Chute A -> B (bright front-lit Marble Madness ramp)
+    const railMat = (p % 2 === 0) ? 2 : 3;
+    for (let k = 0; k < 4; k++) {
+      const tx = ox + 3 - k, hz = zA - 1.0 - k;
+      for (let ty = oy + 4; ty <= oy + 7; ty++) mmSetTile(tx, ty, hz, 1, 0);
+      mmSetTile(tx, oy + 3, hz + 0.5, 1, railMat);
+      mmSetTile(tx, oy + 8, hz + 0.5, 1, railMat);
+    }
+
+    // Terrace B (lower plaza/trench in pair p)
+    if (p === 0) {
+      // Section 2: Practice Hollow-Bunker Plaza (2 raised cyan-walled bunkers)
+      mmFillRect(ox - 15, oy - 10, ox - 1, oy + 9, zB, 0, 0);
+      for (const [bx, by] of [[ox - 6, oy - 2], [ox - 13, oy + 2]]) {
+        mmFillRect(bx, by, bx + 3, by + 3, zB + 2.0, 0, 5);
+        mmFillRect(bx + 1, by + 1, bx + 2, by + 2, zB - 2.25, 0, 0);
+      }
+      MM_WAYPOINTS.push([ox - 2.5, oy + 5.8], [ox - 8.2, oy + 0.5], [ox - 12.5, oy - 8.5]);
+    } else if (p === 1) {
+      // Section 4: Sunken Half-Pipe V-Trough Channel
+      mmFillRect(ox - 15, oy - 10, ox - 1, oy + 9, zB, 0, 0);
+      for (let ty = oy - 7; ty <= oy + 4; ty++) {
+        mmSetTile(ox - 13, ty, zB - 1.0, 2, 0);
+        mmSetTile(ox - 12, ty, zB - 1.0, 0, 0);
+        mmSetTile(ox - 11, ty, zB - 1.0, 0, 0);
+        mmSetTile(ox - 10, ty, zB - 1.0, 0, 0);
+        mmSetTile(ox - 9,  ty, zB - 1.0, 1, 0);
+      }
+      MM_WAYPOINTS.push([ox - 2.5, oy + 5.8], [ox - 11.0, oy + 4.5], [ox - 11.5, oy - 8.5]);
+    } else if (p === 2) {
+      // Section 6: Twin Spire Canyon Courtyard & Red Chevron Lane
+      mmFillRect(ox - 15, oy - 10, ox - 1, oy + 9, zB, 0, 0);
+      mmFillRect(ox - 8, oy - 5, ox - 3, oy + 1, zB - 4.5, 0, 0);
+      mmSetTile(ox - 6, oy - 2, zB - 2.25, 5, 7);
+      mmSetTile(ox - 4, oy - 2, zB - 2.25, 5, 7);
+      mmFillRect(ox - 8, oy + 2, ox - 3, oy + 2, zB + 0.5, 0, 3);
+      for (let ty = oy - 8; ty <= oy - 4; ty++) mmSetTile(ox - 12, ty, zB, 0, 4);
+      MM_WAYPOINTS.push([ox - 2.5, oy + 5.8], [ox - 11.8, oy + 4.5], [ox - 12.5, oy - 8.5]);
+    } else {
+      // Section 8: Hourglass Checkerboard Bridge & Dual-Arrow Wrap Launch
+      mmFillRect(ox - 15, oy + 2, ox - 1, oy + 9, zB, 0, 1);
+      mmFillRect(ox - 14, oy - 4, ox - 8, oy + 2, zB, 0, 1);
+      mmFillRect(ox - 15, oy - 10, ox - 6, oy - 4, zB, 0, 1);
+      for (let ty = oy - 9; ty <= oy - 6; ty++) {
+        mmSetTile(ox - 13, ty, zB, 0, 4);
+        mmSetTile(ox - 11, ty, zB, 0, 4);
+      }
+      MM_WAYPOINTS.push([ox - 2.5, oy + 5.8], [ox - 11.2, oy + 3.5], [ox - 12.5, oy - 8.5]);
+    }
+
+    // Down-Right (-y) 4-Tile Dark Slate Chute B -> Next A
+    for (let k = 0; k < 4; k++) {
+      const ty = oy - 11 - k, hz = zB - 1.0 - k;
+      for (let tx = ox - 14; tx <= ox - 11; tx++) mmSetTile(tx, ty, hz, 3, 0);
+      if (p % 2 === 1) {
+        mmSetTile(ox - 15, ty, hz + 0.5, 3, 2);
+        mmSetTile(ox - 10, ty, hz + 0.5, 3, 2);
+      }
+    }
+
+    // Detached Floating 2x2 Abyss Skyscraper Pillars (isolated surfaceIds — never ripple!)
+    const pillars = [
+      [ox + 24, oy + 14, zA - 1.0],
+      [ox + 12, oy + 20, zA - 0.5],
+      [ox + 4,  oy + 20, zA - 1.5],
+      [ox - 4,  oy + 13, zB + 1.5],
+      [ox - 19, oy + 5,  zB - 0.5],
+      [ox - 19, oy - 4,  zB - 1.5],
+      [ox + 3,  oy - 3,  zB - 1.0],
+      [ox - 4,  oy - 14, zB - 3.0],
+    ];
+    for (const [px, py, pz] of pillars) mmFillRect(px, py, px + 1, py + 1, pz, 0, 0);
+  }
+
+  assignMarbleSurfaceIds();
+}
+buildMarbleMadnessCourse();
+
+function mmSampleSurfaceIdJS(bx, by) {
+  const tx = Math.floor(bx), ty = Math.floor(by);
+  const wx = mmWrapCoord(tx), wy = mmWrapCoord(ty);
+  const o = (wy * MM_MAP_SIZE + wx) * 4;
+  return CA.mmMapData[o] === 0 ? 0 : CA.mmMapData[o + 3];
+}
+
+function mmSampleTileHeightJS(bx, by) {
+  const tx = Math.floor(bx), ty = Math.floor(by);
+  const wx = mmWrapCoord(tx), wy = mmWrapCoord(ty);
+  const o = (wy * MM_MAP_SIZE + wx) * 4;
+  const rByte = CA.mmMapData[o];
+  if (rByte === 0) return null;
+  const hBase = 0.125 * (tx + ty + rByte) - 14.0;
+  const slope = CA.mmMapData[o + 1];
+  const fx = bx - tx, fy = by - ty;
+  if (slope === 1) return hBase + fx;
+  if (slope === 2) return hBase + (1.0 - fx);
+  if (slope === 3) return hBase + fy;
+  if (slope === 4) return hBase + (1.0 - fy);
+  if (slope === 5) return hBase + 2.2 * (1.0 - 2.0 * Math.max(Math.abs(fx - 0.5), Math.abs(fy - 0.5)));
+  if (slope === 6) return hBase - 1.4 * (1.0 - 2.0 * Math.max(Math.abs(fx - 0.5), Math.abs(fy - 0.5)));
+  return hBase;
+}
+
+const MM_ISO_X = 0.0285;
+const MM_ISO_Y = 0.0148;
+const MM_ISO_Z = 0.0245;
+
+function mmWorldToScreen(bx, by, z) {
+  const cx = CA.mmCam.x, cy = CA.mmCam.y, ch = CA.mmCam.h;
+  return {
+    x: ((bx - cx) - (by - cy)) * MM_ISO_X,
+    y: ((bx - cx) + (by - cy)) * MM_ISO_Y + (z - ch) * MM_ISO_Z,
+  };
+}
+
+function mmScreenToWorldAtCamH(px, py, zPlane) {
+  const u = px / MM_ISO_X;
+  const v = (py - (zPlane - CA.mmCam.h) * MM_ISO_Z) / MM_ISO_Y;
+  return {
+    x: CA.mmCam.x + 0.5 * (v + u),
+    y: CA.mmCam.y + 0.5 * (v - u),
+  };
+}
+
+function spawnMarbleBeatRipple(bx, by, amp = 0.35, surfOverride = null) {
+  const sid = surfOverride !== null ? surfOverride : mmSampleSurfaceIdJS(bx, by);
+  if (sid <= 0) return;
+  CA.mmRipples[CA.mmRipCursor] = [bx, by, 0.0, amp, sid];
+  CA.mmRipCursor = (CA.mmRipCursor + 1) % MM_MAX_RIPS;
+}
+
+function scatterMarbleMadness(power = 1.0) {
+  const b = CA.mmBall;
+  spawnMarbleBeatRipple(b.x, b.y, 0.48 * power);
+  const spd = Math.hypot(b.vx, b.vy);
+  if (spd > 0.1) {
+    b.vx *= (1.0 + 0.35 * power);
+    b.vy *= (1.0 + 0.35 * power);
+  }
+}
+
+function hslToRgb255(h, s, l) {
+  const hue = ((h % 1) + 1) % 1;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const hp = hue * 6;
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  let r = 0, g = 0, b = 0;
+  if (hp < 1) { r = c; g = x; }
+  else if (hp < 2) { r = x; g = c; }
+  else if (hp < 3) { g = c; b = x; }
+  else if (hp < 4) { g = x; b = c; }
+  else if (hp < 5) { r = x; b = c; }
+  else { r = c; b = x; }
+  const m = l - c * 0.5;
+  return [
+    Math.round((r + m) * 255),
+    Math.round((g + m) * 255),
+    Math.round((b + m) * 255),
+  ];
+}
+
+function mmTrailColorRgb(huePhase) {
+  if (CA.paletteIdx === 4) return [235, 240, 250];
+  if (CA.paletteIdx === 3) return hslToRgb255(0.32 + 0.10 * Math.sin(huePhase), 0.96, 0.56);
+  return hslToRgb255(huePhase * 0.11, 0.98, 0.58);
+}
+
+function paintMarbleTrailSegment(x0, y0, x1, y1, rgb) {
+  const td = CA.mmTrailData;
+  const dist = Math.hypot(x1 - x0, y1 - y0);
+  if (dist > 16.0) return; // safety guard on teleports
+  const steps = Math.max(1, Math.ceil(dist * 3));
+  const brushR = 1.25;
+  for (let s = 0; s <= steps; s++) {
+    const t = s / steps;
+    const fx = (((x0 + (x1 - x0) * t) % MM_TRAIL_SIZE) + MM_TRAIL_SIZE) % MM_TRAIL_SIZE;
+    const fy = (((y0 + (y1 - y0) * t) % MM_TRAIL_SIZE) + MM_TRAIL_SIZE) % MM_TRAIL_SIZE;
+    const ix0 = Math.floor(fx - brushR), ix1 = Math.ceil(fx + brushR);
+    const iy0 = Math.floor(fy - brushR), iy1 = Math.ceil(fy + brushR);
+    for (let iy = iy0; iy <= iy1; iy++) {
+      const wy = ((iy % MM_TRAIL_SIZE) + MM_TRAIL_SIZE) % MM_TRAIL_SIZE;
+      for (let ix = ix0; ix <= ix1; ix++) {
+        const d = Math.hypot(ix + 0.5 - fx, iy + 0.5 - fy);
+        if (d <= brushR) {
+          const wx = ((ix % MM_TRAIL_SIZE) + MM_TRAIL_SIZE) % MM_TRAIL_SIZE;
+          const w = Math.pow(1.0 - d / brushR, 0.65);
+          const newA = Math.round(255 * w);
+          const o = (wy * MM_TRAIL_SIZE + wx) * 4;
+          const oldA = td[o + 3];
+          const mixT = newA / Math.max(1, Math.max(oldA, newA));
+          td[o]     = Math.round(td[o] * (1 - mixT) + rgb[0] * mixT);
+          td[o + 1] = Math.round(td[o + 1] * (1 - mixT) + rgb[1] * mixT);
+          td[o + 2] = Math.round(td[o + 2] * (1 - mixT) + rgb[2] * mixT);
+          td[o + 3] = Math.max(oldA, newA);
+        }
+      }
+    }
+  }
+}
 
 function spawnCurrentsRipple(nx, ny, amp = 1.0) {
   CA.ripples[CA.rippleCursor] = [nx, ny, 0.0, amp];
@@ -7879,13 +8347,27 @@ function spawnCurrentsRipple(nx, ny, amp = 1.0) {
 
 function flashCurrentsToast(msg) {
   if (MODE !== 'currents') return;
-  mdLabel.textContent = `[Currents ASCII]  ${msg}   (M: glyph mode · C: palette · -/+: size · drag ball / click ripples)`;
+  const tag = `#${CA.sceneIdx + 1}/${CA_SCENE_NAMES.length} ${CA_SCENE_NAMES[CA.sceneIdx]}`;
+  mdLabel.textContent = `[ASCII ${tag}]  ${msg}   (N/P: scene · M: glyph · C: palette · -/+: size)`;
   mdLabel.style.opacity = 1;
-  CA.toastTimer = 2.6;
+  CA.toastTimer = 2.8;
+}
+
+function stepAsciiScene(delta) {
+  const n = CA_SCENE_NAMES.length;
+  CA.sceneIdx = ((CA.sceneIdx + delta) % n + n) % n;
+  CA.dragging = false;
+  CA.mmDragging = false;
+  if (CA.sceneIdx === 1) {
+    spawnMarbleBeatRipple(CA.mmBall.x, CA.mmBall.y, 0.42);
+  } else {
+    spawnCurrentsRipple(CA.ballX, CA.ballY, 1.15);
+  }
+  if (MD.pinTitle) updateMdLabelText();
+  flashCurrentsToast(`${CA_MODE_NAMES[CA.renderMode]} · ${CA_PALETTE_NAMES[CA.paletteIdx]}`);
 }
 
 function buildAsciiFontAtlas(gl) {
-  // 16 cols × 6 rows = 96 printable ASCII glyphs (charCode 32..127), high-contrast crisp Menlo monospace
   const cw = 48, ch = 80, cols = 16, rows = 6;
   const c = document.createElement('canvas');
   c.width = cw * cols; c.height = ch * rows;
@@ -7922,12 +8404,14 @@ function initCurrentsAscii() {
       const vec2 P[3] = vec2[3](vec2(-1.0,-1.0), vec2(3.0,-1.0), vec2(-1.0,3.0));
       void main() { gl_Position = vec4(P[gl_VertexID], 0.0, 1.0); }`;
 
-    const fsSrc = `#version 300 es
+    // Pass 1: Evaluate 3D scene ONCE per ASCII character cell into CA.cellFbo
+    const cellFsSrc = `#version 300 es
       precision highp float;
       out vec4 fragColor;
-      uniform sampler2D uAtlas;
+      uniform sampler2D uMmMap;
+      uniform sampler2D uMmTrail;
       uniform vec2 uRes;
-      uniform float uCell;
+      uniform vec2 uCellDim;
       uniform float uTime;
       uniform float uFlow;
       uniform vec4 uAudio;   // x=beatPulse, y=bassSplit, z=midTurb, w=dropWave
@@ -7939,44 +8423,36 @@ function initCurrentsAscii() {
       uniform vec4 uRip3;
       uniform int uMode;
       uniform int uPalette;
+      uniform int uScene;
+      uniform vec3 uMmCam;        // camBx, camBy, camH
+      uniform vec4 uMmBall;       // ballBx, ballBy, ballRb, huePhase
+      uniform vec2 uMmSpin;       // rolling spin angles
+      uniform vec4 uMmRip[3];     // worldBx, worldBy, age, amp
+      uniform ivec4 uMmRipSurf;   // connected surfaceId per ripple
 
-      // Classic 10-char ramp & Dense 70-char ASCII codes (offset -32 into 16x6 atlas)
       const int RAMP10[10] = int[10](0, 14, 26, 13, 29, 11, 10, 3, 5, 32); // ' .:-=+*#%@'
       const int RAMP70[70] = int[70](
         0,14,7,64,2,27,12,26,27,41,76,1,73,30,28,94,11,63,13,31,61,59,93,91,17,9,8,92,60,15,
         84,70,74,82,88,78,85,86,67,90,56,57,53,42,35,44,49,16,47,58,77,87,81,80,68,66,75,72,65,79,
         10,3,45,55,6,24,5,34,32,4
       );
-      // Directional flow tangent glyphs: '-', '=', '~', '/', '|', '\\', '(', ')'
-      float sampleGlyph(int asciiOffset, vec2 cellUv) {
-        int idx = clamp(asciiOffset, 0, 95);
-        int gx = idx & 15;
-        int gy = idx >> 4;
-        vec2 uv = (vec2(float(gx), float(gy)) + vec2(cellUv.x, 1.0 - cellUv.y)) / vec2(16.0, 6.0);
-        return texture(uAtlas, uv).r;
-      }
 
       vec3 wakePalette(float t, int pal) {
         if (pal == 1) {
-          // Let It Happen: burnt amber, molten gold, deep orchid
           vec3 a = vec3(0.45, 0.08, 0.58), b = vec3(0.98, 0.36, 0.16), c = vec3(1.0, 0.80, 0.25);
           return mix(mix(a, b, smoothstep(0.0, 0.55, t)), c, smoothstep(0.5, 1.0, t));
         }
         if (pal == 2) {
-          // Eventually: electric cyan, cobalt, hot magenta
           vec3 a = vec3(0.08, 0.22, 0.88), b = vec3(0.05, 0.88, 0.96), c = vec3(0.96, 0.16, 0.68);
           return mix(mix(a, b, smoothstep(0.0, 0.52, t)), c, smoothstep(0.48, 1.0, t));
         }
         if (pal == 3) {
-          // Phosphor neon
           vec3 a = vec3(0.04, 0.48, 0.26), b = vec3(0.22, 0.98, 0.52), c = vec3(0.95, 0.96, 0.28);
           return mix(mix(a, b, smoothstep(0.0, 0.55, t)), c, smoothstep(0.5, 1.0, t));
         }
         if (pal == 4) {
-          // Silver Zine monochrome
           return vec3(0.35 + 0.62 * t);
         }
-        // 0 = Currents Original (Robert Beatty royal purple -> vivid magenta -> crimson coral -> warm amber core!)
         vec3 c1 = vec3(0.42, 0.10, 0.78);
         vec3 c2 = vec3(0.92, 0.11, 0.56);
         vec3 c3 = vec3(1.00, 0.20, 0.34);
@@ -7986,23 +8462,18 @@ function initCurrentsAscii() {
         return mix(m, c4, smoothstep(0.76, 1.0, t));
       }
 
-      // Evaluate Robert Beatty Currents field at aspect-corrected scene point p
-      // Returns: x=luma (0..1), y=flowAngle (-PI..PI), z=isSphereOrWakeCore, rgb via outCol
+      // Scene 0: Original Robert Beatty Currents field (preserved intact)
       vec3 evalCurrentsField(vec2 p, out vec3 outCol, out float outFlowAng, out float outIsSolid) {
-        float aspect = uRes.x / max(1.0, uRes.y);
-        // Rotate into Currents diagonal stream frame (~ -37 deg from top-left toward bottom-right)
         const float ang = -0.645;
         float ca = cos(ang), sa = sin(ang);
         mat2 R = mat2(ca, -sa, sa, ca);
         mat2 Rinv = mat2(ca, sa, -sa, ca);
 
-        // Cursor swirl deflection
         vec2 dpPtr = p - uPtr.xy;
         float dPtr2 = dot(dpPtr, dpPtr) + 0.028;
         vec2 swirl = (vec2(-dpPtr.y, dpPtr.x) * 0.045 + uPtr.zw * 0.08) * exp(-dPtr2 * 7.5);
         vec2 ps = p + swirl;
 
-        // Expanding shockwave ripples (clicks, kicks, drops)
         float ripDisp = 0.0;
         vec4 rips[4] = vec4[4](uRip0, uRip1, uRip2, uRip3);
         for (int i = 0; i < 4; i++) {
@@ -8016,16 +8487,12 @@ function initCurrentsAscii() {
           }
         }
 
-        // Chrome sphere radius (pulses tightly on beat)
         float Rball = 0.168 * (1.0 + 0.075 * uAudio.x + 0.04 * uAudio.w);
         vec2 rel = ps - uBall;
         float r2 = dot(rel, rel);
         float r = sqrt(r2);
-
-        // Streamline coordinates relative to sphere center: f.x = downstream (+), f.y = cross-stream
         vec2 f = R * rel;
 
-        // 1) Ray-trace 3D Metallic Chrome Sphere if inside Rball!
         if (r < Rball) {
           outIsSolid = 1.0;
           vec2 sn2 = rel / Rball;
@@ -8033,7 +8500,6 @@ function initCurrentsAscii() {
           vec3 N = normalize(vec3(sn2, sz));
           vec3 V = vec3(0.0, 0.0, 1.0);
           vec3 Ref = reflect(-V, N);
-          // Warped op-art stripe reflection wrapping across the chrome sphere
           vec2 refFlow = R * Ref.xy;
           float reflBands = 0.5 + 0.5 * cos((refFlow.y * 26.0 + Ref.z * 4.5 - uFlow * 1.6));
           reflBands = smoothstep(0.22, 0.78, reflBands);
@@ -8041,7 +8507,6 @@ function initCurrentsAscii() {
           float diff = max(0.0, dot(N, lightDir));
           float spec = pow(max(1e-4, dot(Ref, lightDir)), 26.0);
           float fres = pow(max(1e-4, 1.0 - sz), 2.6);
-          // Downstream hemisphere picks up vibrant purple/magenta bounce light from the wake!
           float wakeBounce = smoothstep(-0.1, 0.85, f.x / Rball) * (0.45 + 0.55 * fres);
           vec3 chromeBase = mix(vec3(0.10, 0.11, 0.15), vec3(0.86, 0.89, 0.95), reflBands * (0.45 + 0.55 * diff));
           if (uPalette == 4) {
@@ -8055,45 +8520,34 @@ function initCurrentsAscii() {
           return vec3(luma, outFlowAng, 1.0);
         }
 
-        // 2) Hydrodynamic Potential Flow + Robert Beatty Op-Art Streamlines + Kármán Vortex Wake!
-        // Potential flow around cylinder deflects cross-stream coordinate psi:
         float invR2 = (Rball * Rball) / max(r2, Rball * Rball * 1.02);
         float psi = f.y * (1.0 - invR2 * 0.92);
-
-        // Upstream gentle op-art wave undulation + beat ripple
         psi += 0.022 * sin(f.x * 5.2 - uFlow * 1.35 + f.y * 2.4) + ripDisp;
 
-        // Downstream turbulent wake envelope behind the chrome sphere (f.x > -0.02)
         float downU = smoothstep(-0.04, 0.16, f.x);
         float wakeHalfW = Rball * (0.86 + 0.52 * smoothstep(0.0, 1.15, f.x)) * (1.0 + 0.18 * uAudio.z + 0.14 * uAudio.x);
-        // Von Kármán alternating vortex street centerline oscillation
         float karman = sin(f.x * 13.5 - uFlow * 4.2) * (0.048 + 0.036 * uAudio.z + 0.028 * uAudio.x) * smoothstep(0.0, 0.45, f.x);
         float wakeDist = abs(f.y - karman) / max(0.001, wakeHalfW);
         float inWake = downU * (1.0 - smoothstep(0.55, 1.12, wakeDist));
 
-        // Extra turbulent ribbon curl inside the wake
         float wakeCurl = inWake * sin(f.x * 21.0 - uFlow * 5.6 + f.y * 14.0) * (0.038 + 0.028 * uAudio.x);
         float streamCoord = psi + wakeCurl;
 
-        // High-contrast parallel op-art streamlines (~56 lines across the frame)
         float lineFreq = 138.0;
         float phase = streamCoord * lineFreq;
         float stripe = 0.5 + 0.5 * cos(phase);
         stripe = smoothstep(0.18, 0.82, stripe);
 
-        // Compute local streamline tangent angle in screen space for directional ASCII glyphs
         vec2 localTangFlow = normalize(vec2(1.0, (invR2 * 1.6 * sin(2.0 * atan(f.y, f.x + 1e-5))) + 0.35 * inWake * cos(f.x * 18.0 - uFlow * 5.0)));
         vec2 worldTang = Rinv * localTangFlow;
         outFlowAng = atan(worldTang.y, worldTang.x + 1e-5);
 
-        // Color & luminance of streamlines vs psychedelic Currents wake!
         vec3 streamSilver = (uPalette == 3) ? vec3(0.28, 0.86, 0.56) : vec3(0.84, 0.86, 0.92);
         vec3 baseCol = streamSilver * (0.04 + 0.92 * stripe);
 
         if (inWake > 0.01) {
           float ribbonT = clamp(0.5 + 0.48 * sin(streamCoord * 36.0 - uFlow * 2.8 + f.x * 5.0), 0.0, 1.0);
           vec3 wCol = wakePalette(ribbonT, uPalette);
-          // Crisp dark op-art grooves inside the colorful wake ribbons just like Beatty's screenprint!
           float wakeGroove = 0.22 + 0.88 * smoothstep(0.10, 0.72, 0.5 + 0.5 * cos(phase * 0.82 - uFlow * 2.2));
           wCol *= wakeGroove * (1.05 + 0.32 * uAudio.x + 0.25 * uAudio.w);
           outCol = mix(baseCol, wCol, smoothstep(0.0, 0.78, inWake));
@@ -8103,14 +8557,362 @@ function initCurrentsAscii() {
           outIsSolid = 0.0;
         }
 
-        // Subtle shockwave highlight flash
         outCol += vec3(0.55, 0.38, 0.85) * abs(ripDisp) * 14.0;
         float luma = clamp(dot(outCol, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
         return vec3(luma, outFlowAng, outIsSolid);
       }
 
+      /* ==============================================================
+         SCENE 1: LIGHTWEIGHT DOWNWARD-WRAPPING MARBLE MADNESS STAGE
+         (128x128 periodic torus, analytic static DDA, connected-surface
+          low-amplitude / high-attenuation ripples)
+         ============================================================== */
+      const float MM_ISOX = 0.0285;
+      const float MM_ISOY = 0.0148;
+      const float MM_ISOZ = 0.0245;
+
+      float mmBeatRipple(vec2 b, int surfId, out vec3 outRipGlow) {
+        float dh = 0.0;
+        outRipGlow = vec3(0.0);
+        if (surfId <= 0) return 0.0;
+        for (int i = 0; i < 3; i++) {
+          if (uMmRipSurf[i] != surfId) continue;
+          vec4 rp = uMmRip[i];
+          if (rp.z < 1.35 && rp.w > 0.004) {
+            vec2 dv = b - rp.xy;
+            if (abs(dv.x) < 10.5 && abs(dv.y) < 10.5) {
+              float d = length(dv);
+              if (d < 10.5) {
+                float front = rp.z * 9.2;
+                float distFromFront = d - front;
+                // Strong exponential attenuation through the surface + fast temporal damping
+                float surfAtten = exp(-d * 0.45);
+                float env = exp(-distFromFront * distFromFront * 0.92) * exp(-rp.z * 2.45) * surfAtten * rp.w;
+                float wave = cos(distFromFront * 2.85);
+                dh += wave * env * 0.30;
+                vec3 rCol = (uPalette == 4)
+                  ? vec3(0.90)
+                  : wakePalette(fract(rp.z * 0.55 + d * 0.05), uPalette);
+                outRipGlow += rCol * smoothstep(-0.1, 1.0, wave) * env * 0.38;
+              }
+            }
+          }
+        }
+        return dh;
+      }
+
+      bool mmFetchTile(int tx, int ty, out float hBase, out int slopeMode, out int matId, out int surfId) {
+        ivec2 tc = ivec2(tx & 127, ty & 127);
+        vec4 m = texelFetch(uMmMap, tc, 0);
+        int rByte = int(m.r * 255.0 + 0.5);
+        if (rByte == 0) {
+          hBase = -999.0; slopeMode = 0; matId = 0; surfId = 0;
+          return false;
+        }
+        hBase = 0.125 * float(tx + ty + rByte) - 14.0;
+        slopeMode = int(m.g * 255.0 + 0.5);
+        matId = int(m.b * 255.0 + 0.5);
+        surfId = int(m.a * 255.0 + 0.5);
+        return true;
+      }
+
+      float mmEvalSlopeH(float hBase, int slopeMode, float fx, float fy) {
+        if (slopeMode == 1) return hBase + fx;
+        if (slopeMode == 2) return hBase + (1.0 - fx);
+        if (slopeMode == 3) return hBase + fy;
+        if (slopeMode == 4) return hBase + (1.0 - fy);
+        if (slopeMode == 5) return hBase + 2.2 * (1.0 - 2.0 * max(abs(fx - 0.5), abs(fy - 0.5)));
+        if (slopeMode == 6) return hBase - 1.4 * (1.0 - 2.0 * max(abs(fx - 0.5), abs(fy - 0.5)));
+        return hBase;
+      }
+
+      float mmBaseHeightAt(vec2 b, out int outSurf) {
+        int tx = int(floor(b.x)), ty = int(floor(b.y));
+        float hb; int sm; int mt;
+        if (!mmFetchTile(tx, ty, hb, sm, mt, outSurf)) return -999.0;
+        return mmEvalSlopeH(hb, sm, clamp(b.x - float(tx), 0.0, 1.0), clamp(b.y - float(ty), 0.0, 1.0));
+      }
+
+      void mmCliffColors(int pal, int matId, out vec3 leftCliff, out vec3 rightCliff) {
+        if (matId == 2) {
+          leftCliff  = vec3(0.32, 0.80, 0.85);
+          rightCliff = vec3(0.14, 0.46, 0.54);
+          return;
+        }
+        if (matId == 3) {
+          leftCliff  = vec3(0.92, 0.22, 0.18);
+          rightCliff = vec3(0.55, 0.08, 0.08);
+          return;
+        }
+        if (matId == 6) {
+          leftCliff  = vec3(0.52, 0.40, 0.98);
+          rightCliff = vec3(0.30, 0.20, 0.72);
+          return;
+        }
+        if (pal == 1) {
+          leftCliff  = vec3(0.98, 0.86, 0.10);
+          rightCliff = vec3(0.80, 0.28, 0.04);
+        } else if (pal == 2) {
+          leftCliff  = vec3(0.84, 0.90, 0.22);
+          rightCliff = vec3(0.80, 0.11, 0.08);
+        } else if (pal == 3) {
+          leftCliff  = vec3(0.18, 0.96, 0.54);
+          rightCliff = vec3(0.04, 0.36, 0.22);
+        } else if (pal == 4) {
+          leftCliff  = vec3(0.76);
+          rightCliff = vec3(0.32);
+        } else {
+          leftCliff  = vec3(0.00, 0.72, 0.99);
+          rightCliff = vec3(0.05, 0.22, 0.54);
+        }
+      }
+
+      vec3 evalMarbleMadnessField(vec2 p, out vec3 outCol, out float outFlowAng, out float outIsSolid) {
+        float zStart = uMmCam.z + 11.0;
+        float dzDt = (2.0 * MM_ISOY) / MM_ISOZ;
+        float u0 = p.x / MM_ISOX;
+        float v0 = (p.y - (zStart - uMmCam.z) * MM_ISOZ) / MM_ISOY;
+        vec2 b0 = uMmCam.xy + 0.5 * vec2(v0 + u0, v0 - u0);
+
+        int tx = int(floor(b0.x));
+        int ty = int(floor(b0.y));
+        float tEnter = 0.0;
+        bool enteredViaX = true;
+
+        bool hitStage = false;
+        bool hitCliff = false;
+        bool cliffIsLeft = true;
+        float tHit = 1e6;
+        vec2 bHit = vec2(0.0);
+        float zHit = -999.0;
+        int hitSlope = 0;
+        int hitMat = 0;
+        int hitSurf = 0;
+        float hitTopH = 0.0;
+
+        // Ultra-fast static analytic 22-step DDA (zero transcendentals inside loop)
+        for (int step = 0; step < 22; step++) {
+          float tNextX = float(tx + 1) - b0.x;
+          float tNextY = float(ty + 1) - b0.y;
+          float tExit = min(tNextX, tNextY);
+          float zEnter = zStart - tEnter * dzDt;
+          if (zEnter < uMmCam.z - 17.0) break;
+
+          float hb; int sm; int mt; int sf;
+          if (mmFetchTile(tx, ty, hb, sm, mt, sf)) {
+            vec2 bEn = b0 + vec2(tEnter);
+            float fxEn = clamp(bEn.x - float(tx), 0.0, 1.0);
+            float fyEn = clamp(bEn.y - float(ty), 0.0, 1.0);
+            float hEn = mmEvalSlopeH(hb, sm, fxEn, fyEn);
+
+            if (zEnter <= hEn) {
+              bool skipPipeAir = false;
+              if (mt == 6 && zEnter < hb - 1.8) {
+                vec2 fc = vec2(fxEn, fyEn) - 0.5;
+                if (max(abs(fc.x), abs(fc.y)) > 0.36) skipPipeAir = true;
+              }
+              if (!skipPipeAir) {
+                hitStage = true;
+                hitCliff = true;
+                cliffIsLeft = enteredViaX;
+                tHit = tEnter;
+                bHit = bEn;
+                zHit = zEnter;
+                hitSlope = sm;
+                hitMat = mt;
+                hitSurf = sf;
+                hitTopH = hEn;
+                break;
+              }
+            } else {
+              float zExit = zStart - tExit * dzDt;
+              vec2 bEx = b0 + vec2(tExit);
+              float hEx = mmEvalSlopeH(hb, sm, clamp(bEx.x - float(tx), 0.0, 1.0), clamp(bEx.y - float(ty), 0.0, 1.0));
+              if (zExit <= hEx) {
+                float dEn = zEnter - hEn;
+                float denom = max(1e-4, dEn - (zExit - hEx));
+                tHit = tEnter + (dEn / denom) * (tExit - tEnter);
+                bHit = b0 + vec2(tHit);
+                zHit = zStart - tHit * dzDt;
+                hitStage = true;
+                hitCliff = false;
+                hitSlope = sm;
+                hitMat = mt;
+                hitSurf = sf;
+                hitTopH = zHit;
+                break;
+              }
+            }
+          }
+
+          if (tNextX < tNextY) {
+            tEnter = tNextX;
+            tx += 1;
+            enteredViaX = true;
+          } else {
+            tEnter = tNextY;
+            ty += 1;
+            enteredViaX = false;
+          }
+        }
+
+        vec2 ballB = uMmBall.xy;
+        float ballRb = uMmBall.z;
+        int ballSurf = 0;
+        vec3 ballRipDummy;
+        float ballBaseH = mmBaseHeightAt(ballB, ballSurf);
+        float ballGroundH = ballBaseH + 0.55 * mmBeatRipple(ballB, ballSurf, ballRipDummy);
+        float ballCenterZ = ballGroundH + ballRb * 0.85;
+        vec2 ballScr = vec2(
+          ((ballB.x - uMmCam.x) - (ballB.y - uMmCam.y)) * MM_ISOX,
+          ((ballB.x - uMmCam.x) + (ballB.y - uMmCam.y)) * MM_ISOY + (ballCenterZ - uMmCam.z) * MM_ISOZ
+        );
+        float rScr = ballRb * (MM_ISOX * 1.26) * (1.0 + 0.06 * uAudio.x);
+        vec2 relB = p - ballScr;
+        float dBall2 = dot(relB, relB);
+        if (dBall2 < rScr * rScr) {
+          vec2 sn = relB / rScr;
+          float sz = sqrt(max(0.0, 1.0 - dot(sn, sn)));
+          float tBall = 0.5 * ((ballB.x - b0.x) + (ballB.y - b0.y)) - sz * ballRb * 0.65;
+          if (!hitStage || tBall <= tHit + 0.35) {
+            outIsSolid = 1.0;
+            vec3 N = normalize(vec3(sn, sz));
+            float cx = cos(uMmSpin.x), sx = sin(uMmSpin.x);
+            float cy = cos(uMmSpin.y), sy = sin(uMmSpin.y);
+            vec3 Nr = vec3(N.x * cx - N.z * sx, N.y, N.x * sx + N.z * cx);
+            Nr = vec3(Nr.x, Nr.y * cy - Nr.z * sy, Nr.y * sy + Nr.z * cy);
+
+            float swirl = 0.5 + 0.5 * sin(Nr.x * 5.5 + Nr.y * 4.5 + 2.2 * sin(Nr.z * 4.0));
+            float ribbon = smoothstep(0.56, 0.78, swirl);
+
+            vec3 ballPrimary = (uPalette == 4) ? vec3(0.42) : ((uPalette == 3) ? vec3(0.06, 0.58, 0.34) : vec3(0.06, 0.24, 0.98));
+            vec3 ballSwirl   = (uPalette == 4) ? vec3(0.95) : ((uPalette == 3) ? vec3(0.65, 1.00, 0.45) : vec3(1.00, 0.80, 0.12));
+            vec3 mCol = mix(ballPrimary, ballSwirl, ribbon);
+
+            vec3 lightDir = normalize(vec3(-0.48, 0.58, 0.66));
+            float diff = 0.32 + 0.68 * max(0.0, dot(N, lightDir));
+            float spec = pow(max(1e-4, dot(reflect(vec3(0.0, 0.0, -1.0), N), lightDir)), 20.0);
+            float rimDark = smoothstep(0.0, 0.26, sz);
+
+            outCol = (mCol * diff + vec3(spec * 1.15)) * (0.28 + 0.72 * rimDark);
+            float luma = clamp(dot(outCol, vec3(0.299, 0.587, 0.114)), 0.14, 1.0);
+            outFlowAng = atan(N.y, N.x + 1e-5) + 1.5708;
+            return vec3(luma, outFlowAng, 1.0);
+          }
+        }
+
+        if (!hitStage) {
+          outCol = vec3(0.0);
+          outFlowAng = 0.0;
+          outIsSolid = 0.0;
+          return vec3(0.0);
+        }
+
+        // Single post-hit connected-surface ripple lookup (never affects disconnected structures!)
+        vec3 beatRipGlow;
+        float ripDh = mmBeatRipple(bHit, hitSurf, beatRipGlow);
+
+        if (hitCliff) {
+          vec3 leftCol, rightCol;
+          mmCliffColors(uPalette, hitMat, leftCol, rightCol);
+          vec3 wallBase = cliffIsLeft ? leftCol : rightCol;
+
+          float along = cliffIsLeft ? fract(bHit.y) : fract(bHit.x);
+          float pillarSeam = smoothstep(0.0, 0.11, along) * smoothstep(0.0, 0.11, 1.0 - along);
+          float dropDist = max(0.0, (hitTopH + ripDh * 0.65) - zHit);
+          float depthFade = clamp(1.05 - dropDist * 0.032, 0.22, 1.0);
+
+          vec3 col = wallBase * (0.20 + 0.80 * pillarSeam) * depthFade;
+          float rimSpill = exp(-dropDist * 0.95);
+          vec4 tr = texture(uMmTrail, fract(bHit / 128.0));
+          col = mix(col, tr.rgb * 1.12, tr.a * rimSpill * 0.55);
+          col += beatRipGlow * (0.25 + 0.75 * rimSpill);
+
+          outCol = col;
+          outFlowAng = 1.5708;
+          outIsSolid = 0.0;
+          float luma = clamp(dot(outCol, vec3(0.299, 0.587, 0.114)), 0.06, 1.0);
+          return vec3(luma, outFlowAng, outIsSolid);
+        }
+
+        // Subtle isometric grid tremor proportional to connected-surface ripple dh
+        vec2 bSurf = bHit - vec2(ripDh * 0.36);
+        float fx = fract(bSurf.x), fy = fract(bSurf.y);
+        float edgeDist = min(min(fx, 1.0 - fx), min(fy, 1.0 - fy));
+        float gridInterior = smoothstep(0.055, 0.135, edgeDist);
+
+        vec3 tileRgb;
+        if (hitMat == 2) {
+          tileRgb = vec3(0.36, 0.84, 0.88);
+        } else if (hitMat == 3) {
+          tileRgb = vec3(0.95, 0.24, 0.20);
+        } else if (hitMat == 6) {
+          float fShade = (fx > fy) ? 0.68 : 1.05;
+          tileRgb = vec3(0.48, 0.36, 0.96) * fShade;
+          gridInterior = mix(0.65, 1.0, gridInterior);
+        } else if (hitMat == 7) {
+          vec2 fc = vec2(fx, fy) - 0.5;
+          float facet = (fc.x + fc.y < 0.0) ? 1.05 : ((fc.x < fc.y) ? 0.78 : 0.38);
+          tileRgb = vec3(0.88, 0.90, 0.94) * facet;
+          gridInterior = 1.0;
+        } else {
+          float baseGrey = 0.72;
+          if (hitMat == 1 || hitMat == 4 || uPalette == 1) {
+            float chk = mod(floor(bHit.x) + floor(bHit.y), 2.0);
+            baseGrey = (chk < 0.5) ? 0.78 : 0.50;
+          }
+          if (hitSlope == 2 || hitSlope == 3) baseGrey = 0.38;
+          else if (hitSlope == 1 || hitSlope == 4) baseGrey = 0.92;
+          tileRgb = vec3(baseGrey, baseGrey * 1.01, baseGrey * 1.04);
+
+          if (hitMat == 4) {
+            float chev = abs(fy - 0.5 - abs(fx - 0.5) * 0.85);
+            if (chev < 0.18) tileRgb = vec3(0.86, 0.16, 0.14);
+          }
+        }
+        if (uPalette == 3 && hitMat != 3 && hitMat != 6) {
+          tileRgb *= vec3(0.35, 1.0, 0.62);
+        }
+
+        // Single-tap diagonal bunker shadow check
+        int occSurf;
+        float hOcc = mmBaseHeightAt(bHit + vec2(-1.15, 0.22), occSurf);
+        float castShadow = (hOcc > zHit + 0.75) ? 0.38 : 1.0;
+
+        vec2 dBallFloor = bHit - (ballB + vec2(0.18, -0.06));
+        float ballShadow = 1.0 - 0.72 * exp(-dot(dBallFloor, dBallFloor) / max(1e-4, ballRb * ballRb * 0.82));
+
+        vec4 tr = texture(uMmTrail, fract(bHit / 128.0));
+        float trailAlpha = (hitSurf == ballSurf) ? tr.a : 0.0;
+        vec3 trailGlow = tr.rgb * (1.10 + 0.22 * uAudio.x);
+
+        vec3 shadedTile = tileRgb * castShadow * ballShadow * (1.0 + ripDh * 0.75);
+        shadedTile = mix(shadedTile, trailGlow * (0.55 + 0.45 * castShadow), clamp(trailAlpha * 0.86, 0.0, 0.90));
+        shadedTile += beatRipGlow;
+
+        outCol = shadedTile * (0.14 + 0.86 * gridInterior);
+
+        if (gridInterior < 0.55) {
+          float dxEdge = min(fx, 1.0 - fx);
+          float dyEdge = min(fy, 1.0 - fy);
+          outFlowAng = (dxEdge < dyEdge) ? -0.46365 : 0.46365;
+          outIsSolid = 0.0;
+        } else {
+          outFlowAng = 0.0;
+          outIsSolid = 1.0;
+        }
+
+        float luma = clamp(dot(outCol, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+        return vec3(luma, outFlowAng, outIsSolid);
+      }
+
+      vec3 evalAsciiScene(vec2 p, out vec3 outCol, out float outFlowAng, out float outIsSolid) {
+        if (uScene == 1) return evalMarbleMadnessField(p, outCol, outFlowAng, outIsSolid);
+        return evalCurrentsField(p, outCol, outFlowAng, outIsSolid);
+      }
+
       int pickAsciiChar(float luma, float flowAng, float isSolid) {
-        if (luma < 0.045) return 0; // space ' '
+        if (luma < 0.042) return 0; // space ' '
         if (uMode == 1) {
           int ri = clamp(int(floor(luma * 9.99)), 0, 9);
           return RAMP10[ri];
@@ -8119,65 +8921,95 @@ function initCurrentsAscii() {
           int ri = clamp(int(floor(luma * 69.99)), 0, 69);
           return RAMP70[ri];
         }
-        // Mode 0: Hybrid Flow (Directional wave glyphs on currents, shaded density ramp on sphere & dense wake core!)
         if (isSolid > 0.72 || luma > 0.88) {
           int ri = clamp(int(floor(luma * 9.99)), 0, 9);
           return RAMP10[ri];
         }
-        // Map tangent angle (mod PI, since '-' and '/' are 180-deg symmetric) to directional ASCII stroke!
-        float a = mod(flowAng + 3.14159265, 3.14159265); // 0..PI
-        if (luma < 0.20) return (a > 0.7 && a < 2.4) ? 12 : 14; // ',' or '.'
+        float a = mod(flowAng + 3.14159265, 3.14159265);
+        if (uScene == 1) {
+          if (a > 1.32 && a < 1.82) return (luma < 0.22) ? 26 : 92;
+          if (a < 1.25 && a > 0.25) return 15;
+          if (a > 1.89 && a < 2.90) return 60;
+          int ri = clamp(int(floor(luma * 9.99)), 0, 9);
+          return RAMP10[ri];
+        }
+        if (luma < 0.20) return (a > 0.7 && a < 2.4) ? 12 : 14;
         if (luma < 0.38) {
-          if (a < 0.38 || a > 2.76) return 13;  // '-'
-          if (a < 1.15) return 15;              // '/'
-          if (a < 1.98) return 92;              // '|'
-          return 60;                            // '\\'
+          if (a < 0.38 || a > 2.76) return 13;
+          if (a < 1.15) return 15;
+          if (a < 1.98) return 92;
+          return 60;
         }
         if (luma < 0.66) {
-          if (a < 0.45 || a > 2.70) return 94;  // '~'
-          if (a < 1.15) return 15;              // '/'
-          if (a < 1.98) return 8;               // '('
-          return 60;                            // '\\'
+          if (a < 0.45 || a > 2.70) return 94;
+          if (a < 1.15) return 15;
+          if (a < 1.98) return 8;
+          return 60;
         }
-        if (a < 0.48 || a > 2.66) return 29;    // '='
-        if (a < 1.22) return 15;                // '/'
-        if (a < 1.92) return 9;                 // ')'
-        return 60;                              // '\\'
+        if (a < 0.48 || a > 2.66) return 29;
+        if (a < 1.22) return 15;
+        if (a < 1.92) return 9;
+        return 60;
       }
 
       void main() {
-        // Monospace cell dimensions (aspect ~ 0.60 width : 1.0 height)
-        vec2 cellDim = vec2(max(5.0, floor(uCell * 0.62)), max(8.0, floor(uCell)));
-        vec2 pix = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
-        vec2 cellIdx = floor(pix / cellDim);
-        vec2 cellUv = fract(pix / cellDim);
-        vec2 cellCenterPix = (cellIdx + 0.5) * cellDim;
-
+        vec2 cellIdx = floor(gl_FragCoord.xy);
+        vec2 cellCenterPix = (cellIdx + 0.5) * uCellDim;
         float minDim = min(uRes.x, uRes.y);
         vec2 p = (cellCenterPix - 0.5 * uRes) / minDim;
-        p.y = -p.y; // +Y up
+        p.y = -p.y;
 
         vec3 col; float flowAng; float isSolid;
-        vec3 fld = evalCurrentsField(p, col, flowAng, isSolid);
+        vec3 fld = evalAsciiScene(p, col, flowAng, isSolid);
         int ch = pickAsciiChar(fld.x, flowAng, isSolid);
-        float gMask = sampleGlyph(ch, cellUv);
+        fragColor = vec4(clamp(col * 0.5, 0.0, 1.0), (float(ch) + 0.5) / 255.0);
+      }`;
 
-        // Bass Chromatic RGB Character Split on heavy kicks & drops!
-        float splitAmt = (uAudio.y * 0.0085 + uAudio.w * 0.009);
+    // Pass 2: Lightweight glyph rasterizer reading 1 pre-evaluated cell texel per ASCII cell (~500x faster!)
+    const glyphFsSrc = `#version 300 es
+      precision highp float;
+      out vec4 fragColor;
+      uniform sampler2D uAtlas;
+      uniform sampler2D uCellTex;
+      uniform vec2 uRes;
+      uniform vec2 uCellDim;
+      uniform ivec2 uGridSize;
+      uniform vec4 uAudio;
+      uniform int uScene;
+
+      float sampleGlyph(int asciiOffset, vec2 cellUv) {
+        int idx = clamp(asciiOffset, 0, 95);
+        int gx = idx & 15;
+        int gy = idx >> 4;
+        vec2 uv = (vec2(float(gx), float(gy)) + vec2(cellUv.x, 1.0 - cellUv.y)) / vec2(16.0, 6.0);
+        return texture(uAtlas, uv).r;
+      }
+
+      void main() {
+        vec2 pix = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+        ivec2 maxIdx = max(ivec2(0), uGridSize - ivec2(1));
+        ivec2 cellIdx = clamp(ivec2(floor(pix / uCellDim)), ivec2(0), maxIdx);
+        vec2 cellUv = fract(pix / uCellDim);
+
+        vec4 c0 = texelFetch(uCellTex, cellIdx, 0);
+        vec3 col = c0.rgb * 2.0;
+        int ch = int(c0.a * 255.0);
+        float gMask = sampleGlyph(ch, cellUv);
         vec3 finalRgb = col * gMask;
-        if (splitAmt > 0.0008) {
-          vec3 colR, colB; float a2, s2;
-          vec3 fR = evalCurrentsField(p + vec2(splitAmt, 0.0), colR, a2, s2);
-          vec3 fB = evalCurrentsField(p - vec2(splitAmt, 0.0), colB, a2, s2);
-          float gR = sampleGlyph(pickAsciiChar(fR.x, a2, s2), cellUv);
-          float gB = sampleGlyph(pickAsciiChar(fB.x, a2, s2), cellUv);
-          finalRgb.r = mix(finalRgb.r, colR.r * gR * 1.15, 0.72);
-          finalRgb.b = mix(finalRgb.b, colB.b * gB * 1.18, 0.72);
+
+        if (uScene == 0 && (uAudio.y * 0.0085 + uAudio.w * 0.009) > 0.0012) {
+          vec4 cR = texelFetch(uCellTex, clamp(cellIdx + ivec2(1, 0), ivec2(0), maxIdx), 0);
+          vec4 cB = texelFetch(uCellTex, clamp(cellIdx - ivec2(1, 0), ivec2(0), maxIdx), 0);
+          float gR = sampleGlyph(int(cR.a * 255.0), cellUv);
+          float gB = sampleGlyph(int(cB.a * 255.0), cellUv);
+          finalRgb.r = mix(finalRgb.r, cR.r * 2.0 * gR * 1.12, 0.68);
+          finalRgb.b = mix(finalRgb.b, cB.b * 2.0 * gB * 1.15, 0.68);
         }
 
-        // Subtle phosphor cell glow + dark obsidian background
-        vec3 bgGlow = col * (0.055 + 0.065 * uAudio.x) * smoothstep(0.04, 0.55, fld.x);
-        vec3 outRgb = bgGlow + finalRgb * (1.14 + 0.28 * uAudio.x);
+        float luma = clamp(dot(col, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+        float bgWeight = (uScene == 1) ? (0.15 + 0.05 * uAudio.x) : (0.055 + 0.065 * uAudio.x);
+        vec3 bgGlow = col * bgWeight * smoothstep(0.04, 0.45, luma);
+        vec3 outRgb = bgGlow + finalRgb * (1.16 + 0.22 * uAudio.x);
         fragColor = vec4(pow(max(outRgb, vec3(1e-4)), vec3(0.95)), 1.0);
       }`;
 
@@ -8188,31 +9020,92 @@ function initCurrentsAscii() {
       if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
       return sh;
     };
-    const prog = gl.createProgram();
-    gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
-    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
-    gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+    const buildProg = (fSrc) => {
+      const p = gl.createProgram();
+      gl.attachShader(p, compile(gl.VERTEX_SHADER, vsSrc));
+      gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fSrc));
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+      return p;
+    };
+
+    const cellProg = buildProg(cellFsSrc);
+    const prog = buildProg(glyphFsSrc);
+
+    const mapTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, mapTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MM_MAP_SIZE, MM_MAP_SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, CA.mmMapData);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+
+    const trailTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, trailTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MM_TRAIL_SIZE, MM_TRAIL_SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, CA.mmTrailData);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+
+    const cellTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, cellTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 64, 64, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    const cellFbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, cellFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, cellTex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
     CA.gl = gl;
+    CA.cellProg = cellProg;
     CA.prog = prog;
     CA.vao = gl.createVertexArray();
     CA.atlasTex = buildAsciiFontAtlas(gl);
+    CA.mmMapTex = mapTex;
+    CA.mmTrailTex = trailTex;
+    CA.cellTex = cellTex;
+    CA.cellFbo = cellFbo;
+    CA.cellCols = 64;
+    CA.cellRows = 64;
+
+    CA.cellLocs = {
+      uMmMap: gl.getUniformLocation(cellProg, 'uMmMap'),
+      uMmTrail: gl.getUniformLocation(cellProg, 'uMmTrail'),
+      uRes: gl.getUniformLocation(cellProg, 'uRes'),
+      uCellDim: gl.getUniformLocation(cellProg, 'uCellDim'),
+      uTime: gl.getUniformLocation(cellProg, 'uTime'),
+      uFlow: gl.getUniformLocation(cellProg, 'uFlow'),
+      uAudio: gl.getUniformLocation(cellProg, 'uAudio'),
+      uBall: gl.getUniformLocation(cellProg, 'uBall'),
+      uPtr: gl.getUniformLocation(cellProg, 'uPtr'),
+      uRip0: gl.getUniformLocation(cellProg, 'uRip0'),
+      uRip1: gl.getUniformLocation(cellProg, 'uRip1'),
+      uRip2: gl.getUniformLocation(cellProg, 'uRip2'),
+      uRip3: gl.getUniformLocation(cellProg, 'uRip3'),
+      uMode: gl.getUniformLocation(cellProg, 'uMode'),
+      uPalette: gl.getUniformLocation(cellProg, 'uPalette'),
+      uScene: gl.getUniformLocation(cellProg, 'uScene'),
+      uMmCam: gl.getUniformLocation(cellProg, 'uMmCam'),
+      uMmBall: gl.getUniformLocation(cellProg, 'uMmBall'),
+      uMmSpin: gl.getUniformLocation(cellProg, 'uMmSpin'),
+      uMmRip: gl.getUniformLocation(cellProg, 'uMmRip[0]'),
+      uMmRipSurf: gl.getUniformLocation(cellProg, 'uMmRipSurf'),
+    };
     CA.locs = {
       uAtlas: gl.getUniformLocation(prog, 'uAtlas'),
+      uCellTex: gl.getUniformLocation(prog, 'uCellTex'),
       uRes: gl.getUniformLocation(prog, 'uRes'),
-      uCell: gl.getUniformLocation(prog, 'uCell'),
-      uTime: gl.getUniformLocation(prog, 'uTime'),
-      uFlow: gl.getUniformLocation(prog, 'uFlow'),
+      uCellDim: gl.getUniformLocation(prog, 'uCellDim'),
+      uGridSize: gl.getUniformLocation(prog, 'uGridSize'),
       uAudio: gl.getUniformLocation(prog, 'uAudio'),
-      uBall: gl.getUniformLocation(prog, 'uBall'),
-      uPtr: gl.getUniformLocation(prog, 'uPtr'),
-      uRip0: gl.getUniformLocation(prog, 'uRip0'),
-      uRip1: gl.getUniformLocation(prog, 'uRip1'),
-      uRip2: gl.getUniformLocation(prog, 'uRip2'),
-      uRip3: gl.getUniformLocation(prog, 'uRip3'),
-      uMode: gl.getUniformLocation(prog, 'uMode'),
-      uPalette: gl.getUniformLocation(prog, 'uPalette'),
+      uScene: gl.getUniformLocation(prog, 'uScene'),
     };
     resizeCurrentsAscii();
     CA.ready = true;
@@ -8244,6 +9137,22 @@ function screenToCurrentsCoords(clientX, clientY) {
 glc7.addEventListener('pointerdown', e => {
   if (MODE !== 'currents') return;
   const p = screenToCurrentsCoords(e.clientX, e.clientY);
+  if (CA.sceneIdx === 1) {
+    const b = CA.mmBall;
+    const bh = mmSampleTileHeightJS(b.x, b.y) ?? CA.mmCam.h;
+    const bScr = mmWorldToScreen(b.x, b.y, bh + b.rb * 0.85);
+    if (Math.hypot(p.x - bScr.x, p.y - bScr.y) < 0.085) {
+      CA.mmDragging = true;
+      b.vx = 0; b.vy = 0;
+      CA.lastPtrX = b.x; CA.lastPtrY = b.y;
+      spawnMarbleBeatRipple(b.x, b.y, 0.36);
+      try { glc7.setPointerCapture(e.pointerId); } catch {}
+    } else {
+      const wp = mmScreenToWorldAtCamH(p.x, p.y, bh);
+      spawnMarbleBeatRipple(wp.x, wp.y, 0.48);
+    }
+    return;
+  }
   const distBall = Math.hypot(p.x - CA.ballX, p.y - CA.ballY);
   if (distBall < 0.21) {
     CA.dragging = true;
@@ -8261,19 +9170,160 @@ glc7.addEventListener('pointermove', e => {
   CA.ptrVy = (p.y - CA.ptrY) * 14.0;
   CA.ptrX = p.x; CA.ptrY = p.y;
   CA.ptrActive = 1.0;
-  if (CA.dragging) {
+  if (CA.sceneIdx === 1 && CA.mmDragging) {
+    const b = CA.mmBall;
+    const bh = mmSampleTileHeightJS(b.x, b.y) ?? CA.mmCam.h;
+    const wp = mmScreenToWorldAtCamH(p.x, p.y, bh);
+    if (mmSampleTileHeightJS(wp.x, wp.y) !== null) {
+      b.vx = (wp.x - CA.lastPtrX) * 18.0;
+      b.vy = (wp.y - CA.lastPtrY) * 18.0;
+      b.x = wp.x; b.y = wp.y;
+      CA.lastPtrX = wp.x; CA.lastPtrY = wp.y;
+    }
+  } else if (CA.dragging) {
     CA.ballVx = (p.x - CA.lastPtrX) * 26.0;
     CA.ballVy = (p.y - CA.lastPtrY) * 26.0;
     CA.ballX = p.x; CA.ballY = p.y;
     CA.lastPtrX = p.x; CA.lastPtrY = p.y;
   }
 });
-addEventListener('pointerup', () => { CA.dragging = false; });
+addEventListener('pointerup', () => {
+  if (CA.mmDragging) {
+    const b = CA.mmBall;
+    mmNormalizeLapCoords();
+    const sNow = b.x + b.y;
+    let bestI = 0, bestD = 1e9;
+    for (let i = 0; i < MM_WAYPOINTS.length; i++) {
+      const wp = MM_WAYPOINTS[i];
+      const d = Math.hypot(wp[0] - b.x, wp[1] - b.y) + ((wp[0] + wp[1] > sNow + 2.0) ? 40.0 : 0.0);
+      if (d < bestD) { bestD = d; bestI = i; }
+    }
+    b.wpIdx = bestI;
+  }
+  CA.dragging = false;
+  CA.mmDragging = false;
+});
 glc7.addEventListener('dblclick', () => {
   if (MODE !== 'currents') return;
+  if (CA.sceneIdx === 1) {
+    CA.mmBall.x = 115.5; CA.mmBall.y = 111.5; CA.mmBall.vx = 0; CA.mmBall.vy = 0;
+    CA.mmBall.prevX = 115.5; CA.mmBall.prevY = 111.5; CA.mmBall.wpIdx = 1;
+    CA.mmCam.x = 115.0; CA.mmCam.y = 111.0; CA.mmCam.h = 24.0;
+    CA.mmTrailData.fill(0);
+    spawnMarbleBeatRipple(115.5, 111.5, 0.50);
+    return;
+  }
   CA.ballX = 0.04; CA.ballY = -0.02; CA.ballVx = 0; CA.ballVy = 0;
   spawnCurrentsRipple(0.04, -0.02, 1.35);
 });
+
+function mmShiftWorldLap(deltaTiles) {
+  const b = CA.mmBall;
+  const dz = 0.25 * deltaTiles; // 0.125 * (deltaTiles + deltaTiles) = +32.0 for +128
+  b.x += deltaTiles; b.y += deltaTiles;
+  b.prevX += deltaTiles; b.prevY += deltaTiles;
+  CA.mmCam.x += deltaTiles; CA.mmCam.y += deltaTiles; CA.mmCam.h += dz;
+  for (let i = 0; i < MM_MAX_RIPS; i++) {
+    CA.mmRipples[i][0] += deltaTiles;
+    CA.mmRipples[i][1] += deltaTiles;
+  }
+}
+
+function mmNormalizeLapCoords() {
+  while (CA.mmBall.x + CA.mmBall.y < -28.0) mmShiftWorldLap(MM_MAP_SIZE);
+  while (CA.mmBall.x + CA.mmBall.y > 240.0) mmShiftWorldLap(-MM_MAP_SIZE);
+}
+
+function updateMarbleMadnessStage(dt) {
+  const b = CA.mmBall;
+  b.prevX = b.x;
+  b.prevY = b.y;
+
+  if (F.beat) {
+    spawnMarbleBeatRipple(b.x, b.y, 0.24 + 0.22 * F.beatStr);
+  }
+  if (X.drop) {
+    spawnMarbleBeatRipple(b.x, b.y, 0.55);
+  }
+
+  const cdt = Math.min(0.04, dt);
+  if (!CA.mmDragging) {
+    let wp = MM_WAYPOINTS[b.wpIdx];
+    const dist = Math.hypot(wp[0] - b.x, wp[1] - b.y);
+    if (dist < 1.75) {
+      b.wpIdx += 1;
+      if (b.wpIdx >= MM_WAYPOINTS.length) {
+        b.wpIdx = 0;
+        mmShiftWorldLap(MM_MAP_SIZE);
+      }
+      wp = MM_WAYPOINTS[b.wpIdx];
+    }
+
+    const tx = wp[0] - b.x, ty = wp[1] - b.y;
+    const td = Math.max(1e-4, Math.hypot(tx, ty));
+    const dirX = tx / td, dirY = ty / td;
+
+    const hHere = mmSampleTileHeightJS(b.x, b.y) ?? CA.mmCam.h;
+    const hAhead = mmSampleTileHeightJS(b.x + dirX * 0.65, b.y + dirY * 0.65) ?? hHere;
+    const downhillBoost = Math.max(-0.15, Math.min(0.55, (hHere - hAhead) * 0.85));
+
+    const targetSpeed = (5.2 + 3.4 * clamp01(X.relLevel) + 2.0 * CA.beatPulse) * (1.0 + downhillBoost);
+    const steerRate = 6.2;
+    b.vx += (dirX * targetSpeed - b.vx) * Math.min(1, steerRate * cdt);
+    b.vy += (dirY * targetSpeed - b.vy) * Math.min(1, steerRate * cdt);
+
+    const nx = b.x + b.vx * cdt;
+    const ny = b.y + b.vy * cdt;
+    const hNext = mmSampleTileHeightJS(nx, ny);
+    if (hNext !== null && mmSampleSurfaceIdJS(nx, ny) === 1 && hNext <= hHere + 1.25) {
+      b.x = nx;
+      b.y = ny;
+    } else {
+      b.vx = dirX * targetSpeed * 0.88;
+      b.vy = dirY * targetSpeed * 0.88;
+      b.x += b.vx * cdt;
+      b.y += b.vy * cdt;
+    }
+  }
+
+  const stepDx = b.x - b.prevX, stepDy = b.y - b.prevY;
+  b.spinX += ((stepDx - stepDy) * 0.85) / b.rb;
+  b.spinY += ((stepDx + stepDy) * 0.55) / b.rb;
+  b.huePhase += cdt * (1.1 + 1.5 * clamp01(X.relLevel) + 1.1 * CA.beatPulse);
+
+  const td = CA.mmTrailData;
+  const decayMul = Math.max(244, Math.min(254, Math.round(256 * Math.exp(-cdt * 0.44))));
+  for (let i = 3; i < td.length; i += 4) {
+    if (td[i] > 0) td[i] = (td[i] * decayMul) >> 8;
+  }
+  const trailRgb = mmTrailColorRgb(b.huePhase);
+  paintMarbleTrailSegment(b.prevX, b.prevY, b.x, b.y, trailRgb);
+
+  if (CA.gl && CA.mmTrailTex) {
+    const gl = CA.gl;
+    gl.bindTexture(gl.TEXTURE_2D, CA.mmTrailTex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, MM_TRAIL_SIZE, MM_TRAIL_SIZE, gl.RGBA, gl.UNSIGNED_BYTE, td);
+  }
+
+  const ballH = mmSampleTileHeightJS(b.x, b.y) ?? CA.mmCam.h;
+  const lookAheadX = b.x + b.vx * 0.22;
+  const lookAheadY = b.y + b.vy * 0.22;
+  const camK = 1.0 - Math.exp(-cdt * 4.6);
+  const camHK = 1.0 - Math.exp(-cdt * 3.6);
+  CA.mmCam.x += (lookAheadX - CA.mmCam.x) * camK;
+  CA.mmCam.y += (lookAheadY - CA.mmCam.y) * camK;
+  CA.mmCam.h += (ballH - CA.mmCam.h) * camHK;
+
+  for (let i = 0; i < MM_MAX_RIPS; i++) {
+    CA.mmRipples[i][2] += cdt;
+    const o = i * 4;
+    CA.mmRipBuf[o]     = CA.mmRipples[i][0];
+    CA.mmRipBuf[o + 1] = CA.mmRipples[i][1];
+    CA.mmRipBuf[o + 2] = CA.mmRipples[i][2];
+    CA.mmRipBuf[o + 3] = CA.mmRipples[i][3];
+    CA.mmRipSurfBuf[i] = CA.mmRipples[i][4] | 0;
+  }
+}
 
 function drawCurrentsAscii(dt, now) {
   if (!CA.ready) { if (!CA.failed) initCurrentsAscii(); return; }
@@ -8281,18 +9331,20 @@ function drawCurrentsAscii(dt, now) {
 
   if (CA.toastTimer > 0) {
     CA.toastTimer -= dt;
-    if (CA.toastTimer <= 0 && MODE === 'currents') mdLabel.style.opacity = 0;
+    if (CA.toastTimer <= 0 && MODE === 'currents') {
+      if (MD.pinTitle) { updateMdLabelText(); mdLabel.style.opacity = 1; }
+      else mdLabel.style.opacity = 0;
+    }
   }
 
-  // Audio envelopes: beat pulse, bass chromatic split, mid wake turbulence, drop shockwave
   if (F.beat) {
     CA.beatPulse = Math.max(CA.beatPulse, 0.72 + 0.28 * F.beatStr);
-    if (F.beatStr > 0.55) spawnCurrentsRipple(CA.ballX, CA.ballY, 0.65 * F.beatStr);
+    if (CA.sceneIdx === 0 && F.beatStr > 0.55) spawnCurrentsRipple(CA.ballX, CA.ballY, 0.65 * F.beatStr);
   }
   CA.beatPulse *= Math.exp(-dt * 7.2);
   if (X.drop) {
     CA.dropWave = 1.0;
-    spawnCurrentsRipple(CA.ballX, CA.ballY, 1.55);
+    if (CA.sceneIdx === 0) spawnCurrentsRipple(CA.ballX, CA.ballY, 1.55);
   }
   CA.dropWave *= Math.exp(-dt * 2.4);
   CA.bassSplit = env(CA.bassSplit, clamp01((F.bass - 0.32) * 1.45), dt, 0.03, 0.16);
@@ -8301,8 +9353,9 @@ function drawCurrentsAscii(dt, now) {
   const flowSpeed = 0.62 + 1.15 * clamp01(X.relLevel) + 0.85 * CA.beatPulse + 0.95 * CA.dropWave;
   CA.flowPhase += dt * flowSpeed;
 
-  // Buoyant spring-momentum physics on the draggable/flickable chrome sphere
-  if (!CA.dragging) {
+  if (CA.sceneIdx === 1) {
+    updateMarbleMadnessStage(dt);
+  } else if (!CA.dragging) {
     const homeX = 0.04 + Math.sin(now * 0.55) * 0.025;
     const homeY = -0.02 + Math.cos(now * 0.42) * 0.02;
     CA.ballVx += (homeX - CA.ballX) * 1.45 * dt;
@@ -8319,30 +9372,81 @@ function drawCurrentsAscii(dt, now) {
   CA.ptrVy *= Math.exp(-dt * 8.0);
   for (let i = 0; i < 4; i++) CA.ripples[i][2] += dt;
 
-  const gl = CA.gl, L = CA.locs;
+  const gl = CA.gl;
   const dpr = Math.min(2, devicePixelRatio || 1);
   if (glc7.width !== Math.max(2, Math.round(W * dpr)) || glc7.height !== Math.max(2, Math.round(H * dpr))) {
     resizeCurrentsAscii();
   }
+
+  const rawCell = CA.cellPx * dpr;
+  const effCell = (CA.sceneIdx === 1) ? Math.max(7.0, rawCell * 0.68) : rawCell;
+  const cellW = Math.max(4.0, Math.floor(effCell * 0.62));
+  const cellH = Math.max(7.0, Math.floor(effCell));
+  const gridCols = Math.max(2, Math.ceil(glc7.width / cellW));
+  const gridRows = Math.max(2, Math.ceil(glc7.height / cellH));
+
+  if (CA.cellCols !== gridCols || CA.cellRows !== gridRows) {
+    CA.cellCols = gridCols;
+    CA.cellRows = gridRows;
+    gl.bindTexture(gl.TEXTURE_2D, CA.cellTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gridCols, gridRows, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  }
+
+  // Pass 1: Evaluate 3D scene ONCE per ASCII character cell into CA.cellFbo
+  const CL = CA.cellLocs;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, CA.cellFbo);
+  gl.viewport(0, 0, gridCols, gridRows);
+  gl.useProgram(CA.cellProg);
+  gl.bindVertexArray(CA.vao);
+
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, CA.mmMapTex);
+  gl.uniform1i(CL.uMmMap, 1);
+
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, CA.mmTrailTex);
+  gl.uniform1i(CL.uMmTrail, 2);
+
+  gl.uniform2f(CL.uRes, glc7.width, glc7.height);
+  gl.uniform2f(CL.uCellDim, cellW, cellH);
+  gl.uniform1f(CL.uTime, now);
+  gl.uniform1f(CL.uFlow, CA.flowPhase);
+  gl.uniform4f(CL.uAudio, CA.beatPulse, CA.bassSplit, CA.midTurb, CA.dropWave);
+  gl.uniform2f(CL.uBall, CA.ballX, CA.ballY);
+  gl.uniform4f(CL.uPtr, CA.ptrX, CA.ptrY, CA.ptrVx * CA.ptrActive, CA.ptrVy * CA.ptrActive);
+  gl.uniform4fv(CL.uRip0, CA.ripples[0]);
+  gl.uniform4fv(CL.uRip1, CA.ripples[1]);
+  gl.uniform4fv(CL.uRip2, CA.ripples[2]);
+  gl.uniform4fv(CL.uRip3, CA.ripples[3]);
+  gl.uniform1i(CL.uMode, CA.renderMode);
+  gl.uniform1i(CL.uPalette, CA.paletteIdx);
+  gl.uniform1i(CL.uScene, CA.sceneIdx);
+  gl.uniform3f(CL.uMmCam, CA.mmCam.x, CA.mmCam.y, CA.mmCam.h);
+  gl.uniform4f(CL.uMmBall, CA.mmBall.x, CA.mmBall.y, CA.mmBall.rb, CA.mmBall.huePhase);
+  gl.uniform2f(CL.uMmSpin, CA.mmBall.spinX, CA.mmBall.spinY);
+  gl.uniform4fv(CL.uMmRip, CA.mmRipBuf);
+  gl.uniform4iv(CL.uMmRipSurf, CA.mmRipSurfBuf);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  // Pass 2: Rasterize crisp glyphs to screen using precomputed cell buffer
+  const L = CA.locs;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, glc7.width, glc7.height);
   gl.useProgram(CA.prog);
-  gl.bindVertexArray(CA.vao);
+
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, CA.atlasTex);
   gl.uniform1i(L.uAtlas, 0);
+
+  gl.activeTexture(gl.TEXTURE3);
+  gl.bindTexture(gl.TEXTURE_2D, CA.cellTex);
+  gl.uniform1i(L.uCellTex, 3);
+
   gl.uniform2f(L.uRes, glc7.width, glc7.height);
-  gl.uniform1f(L.uCell, CA.cellPx * dpr);
-  gl.uniform1f(L.uTime, now);
-  gl.uniform1f(L.uFlow, CA.flowPhase);
+  gl.uniform2f(L.uCellDim, cellW, cellH);
+  gl.uniform2i(L.uGridSize, gridCols, gridRows);
   gl.uniform4f(L.uAudio, CA.beatPulse, CA.bassSplit, CA.midTurb, CA.dropWave);
-  gl.uniform2f(L.uBall, CA.ballX, CA.ballY);
-  gl.uniform4f(L.uPtr, CA.ptrX, CA.ptrY, CA.ptrVx * CA.ptrActive, CA.ptrVy * CA.ptrActive);
-  gl.uniform4fv(L.uRip0, CA.ripples[0]);
-  gl.uniform4fv(L.uRip1, CA.ripples[1]);
-  gl.uniform4fv(L.uRip2, CA.ripples[2]);
-  gl.uniform4fv(L.uRip3, CA.ripples[3]);
-  gl.uniform1i(L.uMode, CA.renderMode);
-  gl.uniform1i(L.uPalette, CA.paletteIdx);
+  gl.uniform1i(L.uScene, CA.sceneIdx);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
@@ -8428,7 +9532,7 @@ modeSel.addEventListener('change', () => setMode(modeSel.value));
 requestAnimationFrame(frame);
 
 function setErr(m) { document.getElementById('err').textContent = m; }
-function hideUI() { ui.classList.add('hidden'); document.body.classList.remove('ui'); updatePartyHudAndDrawer(); clearScreen(); }
+function hideUI() { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); ui.classList.add('hidden'); document.body.classList.remove('ui'); updatePartyHudAndDrawer(); clearScreen(); }
 
 function saveSessionState(state) {
   try { if (state) sessionStorage.setItem('viz-active-session', JSON.stringify(state)); else sessionStorage.removeItem('viz-active-session'); } catch {}
@@ -8447,18 +9551,38 @@ document.getElementById('go').onclick = async () => {
     const s = JSON.parse(raw);
     if (s.source === 'demo') { await startDemo(); hideUI(); }
     else if (s.source === 'live') { await startLive(s.deviceId || ''); hideUI(); }
-  } catch {}
+    else { ui.classList.remove('hidden'); document.body.classList.add('ui'); }
+  } catch {
+    ui.classList.remove('hidden');
+    document.body.classList.add('ui');
+  }
 })();
 
 addEventListener('keydown', e => {
   if ((e.metaKey || e.ctrlKey) && (e.key === 'r' || e.key === 'R')) { e.preventDefault(); location.reload(); return; }
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;   // don't hijack slider / dropdown keys
+  // Intercept Enter in capture phase on Email Party so focused buttons never swallow Enter!
+  if (e.key === 'Enter' && MODE === 'party' && ui.classList.contains('hidden')) {
+    e.preventDefault(); e.stopPropagation();
+    spawnNextFromPartyQueue(e.shiftKey);
+    return;
+  }
   if ('tTbB'.includes(e.key) && e.key.length === 1) { toggleBoard(); return; }
   if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
   else if (e.key === 'h' || e.key === 'H') {
-    hud.classList.toggle('hidden');
-    const eph = document.getElementById('ephud');
-    if (eph && MODE === 'party') eph.style.opacity = hud.classList.contains('hidden') ? '1' : '0.92';
+    if (MODE === 'party') {
+      if (e.shiftKey) {
+        hud.classList.toggle('hidden');
+      } else {
+        EP.menuHidden = !EP.menuHidden;
+        if (EP.menuHidden && boardOpen) toggleBoard(false);
+        updatePartyHudAndDrawer(true);
+      }
+    } else if (boardOpen && !e.shiftKey) {
+      toggleBoard(false);
+    } else {
+      hud.classList.toggle('hidden');
+    }
   }
   else if (e.key === '0') setMode('toad');
   else if (e.key === '1') setMode('calibrate');
@@ -8472,13 +9596,21 @@ addEventListener('keydown', e => {
   else if (e.key === '9') setMode('plane');
   else if (e.key === '[') setMode('currents');
   else if (e.key === ']') setMode('vapecity');
-  // Mode [ (Currents Interactive ASCII) controls:
+  // Mode [ (Interactive ASCII: Currents Op-Art & Marble Madness) controls:
+  else if ((e.key === 'n' || e.key === 'N') && MODE === 'currents') {
+    stepAsciiScene(1);
+  }
+  else if ((e.key === 'p' || e.key === 'P') && MODE === 'currents') {
+    stepAsciiScene(-1);
+  }
   else if ((e.key === 'm' || e.key === 'M') && MODE === 'currents') {
     CA.renderMode = (CA.renderMode + 1) % 3;
+    if (MD.pinTitle) updateMdLabelText();
     flashCurrentsToast(`Mode: ${CA_MODE_NAMES[CA.renderMode]}`);
   }
   else if ((e.key === 'c' || e.key === 'C') && MODE === 'currents') {
     CA.paletteIdx = (CA.paletteIdx + 1) % 5;
+    if (MD.pinTitle) updateMdLabelText();
     flashCurrentsToast(`Palette: ${CA_PALETTE_NAMES[CA.paletteIdx]}`);
   }
   else if ((e.key === '-' || e.key === '_') && MODE === 'currents') {
@@ -8491,13 +9623,13 @@ addEventListener('keydown', e => {
   }
   else if (e.key === ' ' && MODE === 'currents') {
     e.preventDefault();
-    spawnCurrentsRipple(CA.ballX, CA.ballY, 1.4);
+    if (CA.sceneIdx === 1) scatterMarbleMadness(1.15);
+    else spawnCurrentsRipple(CA.ballX, CA.ballY, 1.4);
   }
   // Mode 8 (Email Party) Queue, Saved Photos & Plaza controls:
   else if ((e.key === 'g' || e.key === 'G') && MODE === 'party') { togglePartyDrawer(); }
   else if ((e.key === 'q' || e.key === 'Q') && MODE === 'party') { clearPartySpawnQueue(); }
   else if ((e.key === 'p' || e.key === 'P') && MODE === 'party') { togglePartyAutoSpawn(); }
-  else if (e.key === 'Enter' && MODE === 'party') { e.preventDefault(); spawnNextFromPartyQueue(); }
   else if ((e.key === 'r' || e.key === 'R') && MODE === 'party') { spawnRandomSavedPartyPhoto(e.shiftKey); }
   else if ((e.key === 's' || e.key === 'S') && MODE === 'party') {
     if (EP.library[EP.selectedIdx]) spawnSavedPartyPhoto(EP.library[EP.selectedIdx], { instant: e.shiftKey });
@@ -8550,7 +9682,7 @@ addEventListener('keydown', e => {
     if (MODE === 'party' && EP.drawerOpen) { togglePartyDrawer(false); return; }
     if (!document.fullscreenElement) { saveSessionState(null); ui.classList.remove('hidden'); document.body.classList.add('ui'); updatePartyHudAndDrawer(); }
   }
-});
+}, true);
 </script>
 </body>
 </html>

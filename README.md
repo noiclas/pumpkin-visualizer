@@ -41,12 +41,12 @@ Allow microphone / audio-input access on first launch so the app can read your a
 | `2` | **Spectrum analyzer** | Oscilloscope waveform, 96-bar log-frequency spectrum with peak holds, and band level meters. |
 | `3` | **Pumpkin painter** | Persistent canvas where a spinning/bouncing pumpkin stamps and splatters paint on beats and drops (`C` clears). |
 | `4` | **Pumpkin head-banger (3D)** | Bright vaporwave + chrome laser stage with the UCSB pumpkin guy (song-relative energy & fist-raising), kick-driven dog, vocal-driven fly (swapping sides with screen shake on drops), high-band crystals, and chrome UFO. |
-| `5` | **MilkDrop presets** | Butterchurn WebGL MilkDrop 2 presets with beat-synced transitions and hard cuts on drops. |
+| `5` | **MilkDrop presets** | All 100 bundled Butterchurn WebGL2 MilkDrop 2 presets stepping sequentially (`#1/100` → `#100/100` via `N`/`P`), with beat-synced transitions and hard cuts on drops. |
 | `6` | **MilkDrop + floating guy** | MilkDrop presets in the background with the 3D pumpkin head-banger tumbling and glowing in front. |
 | `7` | **PS2 Crowd (Find the Mii)** | Pixelated PS2-style Mii Plaza with a color-changing checkered tile floor, 22 blocky trees, a Chomper monster that storms in to chase Miis, 360° camera orbit + Mii face follow-cam, and custom faces loaded from `renderer/assets/faces/`. |
-| `8` | **Email Party (subject `.`)** | Polls your email inbox for messages with exact subject **`.`** (body text/signatures allowed) and permanently archives every photo into **Saved Photos** (`G`). Past emails never replay in a backlog queue when opening the mode—only new live emails enter the queue (which you can pause with `P` or clear anytime with `Q`), and you can click or spawn any saved photo on demand via the 3D airmail envelope or instant plaza drop. |
+| `8` | **Email Party (subject `.`)** | Polls your email inbox for messages with exact subject **`.`** (body text/signatures allowed) and permanently archives every photo into **Saved Photos** (`G`), spawning guests exclusively with square blocky PS2 Mii heads. Past emails never replay in a backlog queue when opening the mode—only new live emails enter the queue (`P` pause, `Q` clear, `Enter` spawn next queued/saved guest, `H` hide/show menu). |
 | `9` | **Boeing 777 + Titan (3D)** | 3rd-person Boeing 777 flying over procedurally generated low-poly hills textured live by the 16th MilkDrop preset (`cope + martin - mother-of-pearl`), stalked by a flayed skull-faced Titan that creeps in during build-ups and unleashes a full-frame 3-hit berserk assault on drops. |
-| `[` | **Currents Interactive ASCII (WebGL2)** | Real-time moving WebGL2 ASCII art tribute to Tame Impala's *Currents* cover art: diagonal op-art streamlines parting around a 3D metallic chrome sphere into a psychedelic von Kármán vortex wake, 3 ASCII glyph modes (`M`: Hybrid Flow directional glyphs, Classic Density Ramp, Dense 70-Char Typography), 5 color palettes (`C`), adjustable character size (`-` / `=`), bass chromatic RGB split, cursor stream swirling, click shockwave ripples, and a draggable/flickable chrome sphere (double-click to reset). |
+| `[` | **Interactive ASCII Scenes (WebGL2)** | Two real-time moving WebGL2 ASCII scenes switched with `N` / `P`: **`#1/2 Currents Op-Art`** (Tame Impala *Currents* op-art streamlines parting around a draggable 3D chrome sphere into a psychedelic von Kármán wake) and **`#2/2 Marble Madness`** (lightweight cell-evaluated bird's-eye isometric `128×128` downward-wrapping vertical course—checkerboard spire vistas, shadow-casting hollow bunkers, dark & bright 4-tile chutes, half-pipe trench, aerial sky-bridge, detached purple funnels & floating `2×2` abyss pillars—following a single swirled marble continuously downward as it paints a glowing colored trail and sends subtle, rapidly attenuated beat ripples strictly through its connected surface). Supports 3 glyph modes (`M`), 5 level palettes (`C`), adjustable cell size (`-` / `=`), `Space` pulse/ripple, and mouse drag/flick. |
 
 ## Custom Faces & Email Party Setup
 
@@ -54,27 +54,27 @@ Allow microphone / audio-input access on first launch so the app can read your a
 - **Mode 8 Email Party (subject `.`):**
   1. Press **`B`** to open the Control Board → **Email Party — subject "." (mode 8)** (or store credentials locally in gitignored `.party-imap.json`).
   2. Enter your **IMAP Host** (e.g. `imap.gmail.com`), **Email**, and **App Password** (for Gmail, a 16-character Google App Password), then click **Save & Poll Email**.
-  3. Every emailed photo (with **`.`** as the subject) is permanently saved into your **Saved Photos** gallery. Press **`G`** inside Mode `8` to open the **Queue & Saved Photos** drawer, click any saved photo to spawn them via the flying 3D envelope (or **⚡ Drop** / `Shift+Click` for an instant drop), press **`R`** to spawn a random saved photo, **`P`** to pause/resume auto-spawning incoming emails, or **`Q`** to clear the incoming queue without losing saved photos.
+  3. Every emailed photo (with **`.`** as the subject) is permanently saved into your **Saved Photos** gallery. Press **`G`** inside Mode `8` to open the **Queue & Saved Photos** drawer, **`H`** to toggle hiding the entire Mode `8` menu UI, **`Enter`** to spawn the next queued email or highlighted saved photo (`Shift+Enter` for instant drop), **`R`** for a random saved photo, **`P`** to pause/resume auto-spawning incoming emails, or **`Q`** to clear the incoming queue without losing saved photos.
 
 ## Keyboard Shortcuts
 
 | Key | Action |
 |---|---|
-| `0`–`9`, `[` | Switch visualizer (`0`–`9`, `[` Currents ASCII) |
+| `0`–`9`, `[` | Switch visualizer (`0`–`9`, `[` Interactive ASCII Scenes) |
 | `B` / `T` | Open/close live Control Board |
-| `N` / `P` | Next / previous MilkDrop preset (modes `0`, `5`, `6`) |
-| `L` / `I` | Pin/hide MilkDrop preset title (`#<packIndex>/<total>  <name>`) |
-| `M` / `C` / `-` `=` | Cycle ASCII glyph mode (`M`), color palette (`C`), or character size (`-` / `=`) in mode `[` |
+| `N` / `P` | Next / previous MilkDrop preset (`0`, `5`, `6`) or switch ASCII scene (`[` *Currents* ↔ *Marble Madness*) |
+| `L` / `I` | Pin/hide active preset or ASCII scene title |
+| `M` / `C` / `-` `=` | Cycle ASCII glyph mode (`M`), level/color palette (`C`), or character size (`-` / `=`) in mode `[` |
 | `G` | Open/close **Queue & Saved Photos** drawer (mode `8`) |
-| `Q` / `P` / `Enter` | Clear incoming email queue (`Q`), pause/auto-spawn queue (`P`), or spawn next queued guest (`Enter`) in mode `8` |
+| `Q` / `P` / `Enter` | Clear incoming email queue (`Q`), pause/auto-spawn queue (`P`), or spawn next queued/saved guest (`Enter`, `Shift+Enter` instant) in mode `8` |
 | `R` / `,` `.` / `S` | Spawn random saved photo (`R`), or select (`,` / `.`) and spawn (`S`, `Shift+S` instant) a saved photo in mode `8` |
 | `⌫` / `Delete` | Remove most recently spawned Mii from the plaza (mode `8` — keeps saved photo) |
 | `X` | Clear all Miis from the Email Party plaza (mode `8` — keeps all saved photos) |
-| `Space` | Toggle Captain's POV (mode `0`), follow Mii (modes `7` & `8`), or trigger ASCII shockwave (mode `[`) |
+| `Space` | Toggle Captain's POV (mode `0`), follow Mii (modes `7` & `8`), or trigger ASCII map ripple (mode `[`) |
 | `O` / `←` `→` | Return to / nudge 360° camera orbit (modes `0`, `7`, `8`) |
 | `↑` / `↓` | Adjust global beat/audio sensitivity |
 | `F` | Toggle fullscreen |
-| `H` | Show/hide level & FPS HUD |
+| `H` | Toggle Mode `8` menu UI (in mode `8`, `Shift+H` toggles FPS HUD) or toggle level & FPS HUD (all other modes) |
 | `C` | Clear Pumpkin Painter canvas (mode `3`) or cycle palette (mode `[`) |
 | `Esc` | Close Mode `8` drawer, exit fullscreen, or return to Audio Setup dialog |
 

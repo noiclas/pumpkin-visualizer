@@ -4,3 +4,4 @@ dist/
 .env
 .party-imap.json
 renderer/assets/party-inbox/
+beat-detection-rnd/

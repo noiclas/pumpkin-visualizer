@@ -1,12 +1,15 @@
-// Electron main process: one window running renderer/index.html, audio-input permission,
-// and persistent userData storage so both `npm start` and installed `Pumpkin Visualizer.app`
-// share settings, custom faces, and saved Email Party photos cleanly.
+// Electron main process: supports both direct `npm start` and live-linked `Pumpkin Visualizer.app`
+// so any edit made in /Users/nic/pumpkin-visualizer automatically hot-reloads the installed Dock app!
 const { app, BrowserWindow, ipcMain, session, systemPreferences, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
-const IS_INSTALLED_APP = /\.app\/Contents\/Resources\/app/i.test(__dirname);
+const LIVE_ROOT = process.env.PUMPKIN_VIZ_LIVE_ROOT;
+const APP_ROOT = (LIVE_ROOT && fs.existsSync(path.join(LIVE_ROOT, 'renderer', 'index.html')))
+  ? LIVE_ROOT
+  : __dirname;
+const IS_FROZEN_BUNDLE = /\.app\/Contents\/Resources\/app/i.test(APP_ROOT);
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 
 ipcMain.on('settings:load', e => {
@@ -24,15 +27,15 @@ ipcMain.on('settings:save', (e, json) => {
 ipcMain.on('settings:path', e => { e.returnValue = settingsFile(); });
 ipcMain.on('settings:reveal', () => shell.showItemInFolder(settingsFile()));
 
-const bundledFacesDir = () => path.join(__dirname, 'renderer', 'assets', 'faces');
+const repoFacesDir = () => path.join(APP_ROOT, 'renderer', 'assets', 'faces');
 const userFacesDir = () => path.join(app.getPath('userData'), 'faces');
 ipcMain.on('faces:list', e => {
   try {
     const exts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']);
     const seen = new Set();
     const out = [];
-    for (const [dir, asFileUrl] of [[bundledFacesDir(), false], [userFacesDir(), true]]) {
-      if (!asFileUrl && !IS_INSTALLED_APP && !fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    for (const [dir, asFileUrl] of [[repoFacesDir(), false], [userFacesDir(), true]]) {
+      if (!asFileUrl && !IS_FROZEN_BUNDLE && !fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
       if (asFileUrl && !fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
       if (!fs.existsSync(dir)) continue;
       for (const f of fs.readdirSync(dir).sort()) {
@@ -45,20 +48,18 @@ ipcMain.on('faces:list', e => {
   } catch { e.returnValue = []; }
 });
 
-const { createPartyScraper } = require('./email-scraper');
+const { createPartyScraper } = require(path.join(APP_ROOT, 'email-scraper'));
 let partyScraper = null;
 function ensurePartyScraper() {
   if (!partyScraper) {
-    // Store live/saved party photos in userData/party-inbox when installed in /Applications
-    // so signed .app bundles are never mutated at runtime, while syncing any seed photos!
     const userInbox = path.join(app.getPath('userData'), 'party-inbox');
-    const bundledInbox = path.join(__dirname, 'renderer', 'assets', 'party-inbox');
-    const activeInbox = IS_INSTALLED_APP ? userInbox : bundledInbox;
-    const seedDirs = IS_INSTALLED_APP ? [bundledInbox] : [userInbox];
+    const repoInbox = path.join(APP_ROOT, 'renderer', 'assets', 'party-inbox');
+    const activeInbox = IS_FROZEN_BUNDLE ? userInbox : repoInbox;
+    const seedDirs = IS_FROZEN_BUNDLE ? [repoInbox] : [userInbox];
     partyScraper = createPartyScraper({
       inboxDir: activeInbox,
       seedDirs,
-      useFileUrls: IS_INSTALLED_APP,
+      useFileUrls: IS_FROZEN_BUNDLE,
       stateFile: path.join(app.getPath('userData'), 'party-state.json'),
       configFile: path.join(app.getPath('userData'), 'party-imap.json'),
     });
@@ -79,16 +80,22 @@ const SELFTEST = !!process.env.VIZ_SELFTEST;
 function createWindow() {
   const win = new BrowserWindow({
     width: 1440, height: 900, backgroundColor: '#000000', title: 'Pumpkin Visualizer', show: !SELFTEST,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false,
-                      backgroundThrottling: false },
+    webPreferences: {
+      preload: path.join(APP_ROOT, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
   });
   win.removeMenu?.();
   win.webContents.session.clearCache().catch(() => {});
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  if (!SELFTEST && !IS_INSTALLED_APP) {
+  win.loadFile(path.join(APP_ROOT, 'renderer', 'index.html'));
+  // Watch APP_ROOT/renderer even when launched from /Applications/Pumpkin Visualizer.app so
+  // any local edits in /Users/nic/pumpkin-visualizer hot-reload the installed app live!
+  if (!SELFTEST && !IS_FROZEN_BUNDLE) {
     let reloadTimer = null;
     try {
-      const watcher = fs.watch(path.join(__dirname, 'renderer'), { recursive: true }, (_evt, filename) => {
+      const watcher = fs.watch(path.join(APP_ROOT, 'renderer'), { recursive: true }, (_evt, filename) => {
         if (!filename || /party-inbox/i.test(filename) || !/\.(html|js|css)$/i.test(filename)) return;
         clearTimeout(reloadTimer);
         reloadTimer = setTimeout(() => {
