@@ -1,6 +1,6 @@
 # Pumpkin Visualizer
 
-A live-audio music visualizer that runs locally as a native macOS app (`Pumpkin Visualizer.app` or via Electron) and can also be served on the web at `/visualizer`. It listens to a live audio input—such as **BlackHole 2ch** carrying your Mac's system audio, rekordbox, or Serato—tracks beats, tempo, relative song energy, breakdowns, drops, drones, and vocals in real time, and drives 11 visualizers (`0`–`9` and `[`).
+A live-audio music visualizer that runs locally as a native macOS app (`Pumpkin Visualizer.app` or via Electron) and can also be served on the web at `/visualizer`. It listens to a live audio input—such as **BlackHole 2ch** carrying your Mac's system audio, rekordbox, or Serato—tracks beats, tempo, relative song energy, breakdowns, drops, drones, and vocals in real time, and drives 12 visualizers (`0`–`9`, `-`, and `[`).
 
 Everything runs 100% offline in the desktop app (`three.js` and `butterchurn` are bundled in `renderer/vendor/`).
 
@@ -32,7 +32,7 @@ Allow microphone / audio-input access on first launch so the app can read your a
 3. Set that Multi-Output Device as your Mac's sound output.
 4. In **Pumpkin Visualizer**, click **Scan devices**, pick **BlackHole 2ch**, then click **Start** (or click **Demo beat** to test with a built-in synth/vocal/drop loop).
 
-## Visualizers (`0`–`9` & `[`)
+## Visualizers (`0`–`9`, `-` & `[`)
 
 | Key | Visualizer | Description |
 |---|---|---|
@@ -46,7 +46,8 @@ Allow microphone / audio-input access on first launch so the app can read your a
 | `7` | **PS2 Crowd (Find the Mii)** | Pixelated PS2-style Mii Plaza with a color-changing checkered tile floor, 22 blocky trees, a Chomper monster that storms in to chase Miis, 360° camera orbit + Mii face follow-cam, and custom faces loaded from `renderer/assets/faces/`. |
 | `8` | **Email Party (subject `.`)** | Polls your email inbox for messages with exact subject **`.`** (body text/signatures allowed) and permanently archives every photo into **Saved Photos** (`G`), spawning guests exclusively with square blocky PS2 Mii heads. Past emails never replay in a backlog queue when opening the mode—only new live emails enter the queue (`P` pause, `Q` clear, `Enter` spawn next queued/saved guest, `H` hide/show menu). |
 | `9` | **Boeing 777 + Titan (3D)** | 3rd-person Boeing 777 flying over procedurally generated low-poly hills textured live by the 16th MilkDrop preset (`cope + martin - mother-of-pearl`), stalked by a flayed skull-faced Titan that creeps in during build-ups and unleashes a full-frame 3-hit berserk assault on drops. |
-| `[` | **Interactive ASCII Scenes (WebGL2)** | Two real-time moving WebGL2 ASCII scenes switched with `N` / `P`: **`#1/2 Currents Op-Art`** (Tame Impala *Currents* op-art streamlines parting around a draggable 3D chrome sphere into a psychedelic von Kármán wake) and **`#2/2 Marble Madness`** (lightweight cell-evaluated bird's-eye isometric `128×128` downward-wrapping vertical course—checkerboard spire vistas, shadow-casting hollow bunkers, dark & bright 4-tile chutes, half-pipe trench, aerial sky-bridge, detached purple funnels & floating `2×2` abyss pillars—following a single swirled marble continuously downward as it paints a glowing colored trail and sends subtle, rapidly attenuated beat ripples strictly through its connected surface). Supports 3 glyph modes (`M`), 5 level palettes (`C`), adjustable cell size (`-` / `=`), `Space` pulse/ripple, and mouse drag/flick. |
+| `-` | **Bloxorz (33-Stage Beat Emulation + MilkDrop)** | Autonomous, strictly non-playable beat-synced 3D emulation of all 33 stages of *Bloxorz* (`780464`–`614955`), complete with rigid-body 90° edge-pivot rolls on every detected beat, stone & fragile orange tiles, `○` soft / `✕` heavy / `( )` split-block switches, retractable mechanical bridges, and `■` goal-hole plunges. Press `N` / `P` to toggle between the original Bloxorz crimson-rust void background and live audio-reactive MilkDrop. |
+| `[` | **Interactive ASCII Scenes (WebGL2)** | Three real-time moving WebGL2 ASCII scenes switched with `N` / `P`: **`#1/3 Currents Op-Art`** (Tame Impala *Currents* op-art streamlines parting around a draggable 3D chrome sphere into a psychedelic von Kármán wake, with clean emerald phosphor rendering on palette 4), **`#2/3 Marble Madness`** (bright full-screen `256×256` 7-zone downward-wrapping isometric world with 4 distinct branching physical routes switched per lap or via `R`, 3D vertical beat hops, beat/drop speed surges, glowing neon trail, and connected-surface ripples), and **`#3/3 Marble Madness: FFT Cliffs`** (maps Visualizer `2`'s live 96-bin log-frequency rainbow FFT spectrum bars and floating white peak-hold caps across all vertical 3D cliff walls of the Marble Madness world). Supports 3 glyph modes (`M`), 5 palettes (`C`), adjustable cell size (`_` / `=`), `Space` pulse/ripple, and mouse drag/flick. |
 
 ## Custom Faces & Email Party Setup
 
@@ -60,11 +61,11 @@ Allow microphone / audio-input access on first launch so the app can read your a
 
 | Key | Action |
 |---|---|
-| `0`–`9`, `[` | Switch visualizer (`0`–`9`, `[` Interactive ASCII Scenes) |
+| `0`–`9`, `-`, `[` | Switch visualizer (`0`–`9`, `-` Bloxorz 33-Stage Beat Game, `[` Interactive ASCII Scenes) |
 | `B` / `T` | Open/close live Control Board |
-| `N` / `P` | Next / previous MilkDrop preset (`0`, `5`, `6`) or switch ASCII scene (`[` *Currents* ↔ *Marble Madness*) |
-| `L` / `I` | Pin/hide active preset or ASCII scene title |
-| `M` / `C` / `-` `=` | Cycle ASCII glyph mode (`M`), level/color palette (`C`), or character size (`-` / `=`) in mode `[` |
+| `N` / `P` | Next / previous MilkDrop preset (`0`, `5`, `6`), toggle Bloxorz Original vs. MilkDrop background (`-`), or switch ASCII scene (`[` *Currents* ↔ *Marble Madness* ↔ *Marble Madness: FFT Cliffs*) |
+| `L` / `I` | Pin/hide active preset, Bloxorz stage/passcode, or ASCII scene title |
+| `R` / `M` / `C` / `_` `=` | Switch Marble Madness route (`R`), cycle ASCII glyph mode (`M`), palette (`C`), or character size (`_` / `=`) in mode `[` |
 | `G` | Open/close **Queue & Saved Photos** drawer (mode `8`) |
 | `Q` / `P` / `Enter` | Clear incoming email queue (`Q`), pause/auto-spawn queue (`P`), or spawn next queued/saved guest (`Enter`, `Shift+Enter` instant) in mode `8` |
 | `R` / `,` `.` / `S` | Spawn random saved photo (`R`), or select (`,` / `.`) and spawn (`S`, `Shift+S` instant) a saved photo in mode `8` |
