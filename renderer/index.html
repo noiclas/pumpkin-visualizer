@@ -205,13 +205,13 @@
         <option value="findmii">7 — PS2 Crowd (Find the Mii)</option>
         <option value="party">8 — Email Party (subject ".")</option>
         <option value="plane">9 — Boeing 777 + Titan (3D)</option>
-        <option value="bloxorz">- — Bloxorz (33-Stage Beat Game + MilkDrop)</option>
+        <option value="bloxorz">\ — Bloxorz (33-Stage Beat Game + MilkDrop)</option>
         <option value="currents">[ — Interactive ASCII (Currents / Marble Madness / FFT Cliffs)</option>
       </select>
       <div class="keys">0  toad+kraken   1  beat dot       2  spectrum
 3  pumpkin       4  head-banger    5  MilkDrop
 6  MD + guy      7  PS2 crowd      8  email party
-9  777 + Titan   -  Bloxorz (N/P game vs MilkDrop bg)
+9  777 + Titan   \  Bloxorz (N/P game vs MilkDrop bg)
 [  ASCII scenes (N/P scene · R route · M mode · C palette)
 Mode 8: G saved photos · Q clear queue · P pause · R random
 Space / O  POV (0) · follow/orbit (7 & 8)   B / T  board
@@ -1052,7 +1052,7 @@ function buildBoard() {
     <span class="bd-btns"><button id="bdReset">Reset all</button><button id="bdCopy">Copy JSON</button><button id="bdPaste">Paste JSON</button><button id="bdClose">B ✕</button></span>`;
   el.appendChild(head);
   const modes = document.createElement('div'); modes.className = 'bd-modes';
-  [['toad', '0 Toad+Kraken'], ['calibrate', '1 Beat'], ['spectrum', '2 Spectrum'], ['pumpkin', '3 Painter'], ['headbang', '4 Head-banger'], ['milkdrop', '5 MilkDrop'], ['mdguy', '6 MilkDrop+guy'], ['findmii', '7 PS2 Crowd'], ['party', '8 Party'], ['plane', '9 Plane'], ['bloxorz', '- Bloxorz'], ['currents', '[ ASCII Scenes']]
+  [['toad', '0 Toad+Kraken'], ['calibrate', '1 Beat'], ['spectrum', '2 Spectrum'], ['pumpkin', '3 Painter'], ['headbang', '4 Head-banger'], ['milkdrop', '5 MilkDrop'], ['mdguy', '6 MilkDrop+guy'], ['findmii', '7 PS2 Crowd'], ['party', '8 Party'], ['plane', '9 Plane'], ['bloxorz', '\\ Bloxorz'], ['currents', '[ ASCII Scenes']]
     .forEach(([m, l]) => { const b = document.createElement('button'); b.textContent = l; b.dataset.mode = m; b.onclick = () => setMode(m); modes.appendChild(b); });
   el.appendChild(modes);
   const status = document.createElement('div'); status.id = 'bdStatus'; status.className = 'bd-status'; el.appendChild(status);
@@ -2128,7 +2128,7 @@ addEventListener('resize', () => { if (MD.viz) { const [w, h] = mdSize(); MD.viz
 function updateMdLabelText() {
   if (MODE === 'currents') {
     const routeTag = CA.sceneIdx >= 1 ? ` · ${MM_ROUTE_NAMES[CA.mmRouteIdx || 0]}` : '';
-    mdLabel.textContent = `[ASCII #${CA.sceneIdx + 1}/${CA_SCENE_NAMES.length} · ${CA_SCENE_NAMES[CA.sceneIdx]}${routeTag}]  ${CA_MODE_NAMES[CA.renderMode]} · ${CA_PALETTE_NAMES[CA.paletteIdx]}   (N/P: scene · R: route · M: glyph · C: palette · _/+: size)`;
+    mdLabel.textContent = `[ASCII #${CA.sceneIdx + 1}/${CA_SCENE_NAMES.length} · ${CA_SCENE_NAMES[CA.sceneIdx]}${routeTag}]  ${CA_MODE_NAMES[CA.renderMode]} · ${CA_PALETTE_NAMES[CA.paletteIdx]}   (N/P: scene · R: route · M: glyph · C: palette)`;
   } else if (MODE === 'bloxorz') {
     const stNum = String((BX.stageIdx || 0) + 1).padStart(2, '0');
     const code = BX_STAGES[BX.stageIdx || 0] ? BX_STAGES[BX.stageIdx || 0].code : '780464';
@@ -9616,8 +9616,7 @@ function drawCurrentsAscii(dt, now) {
     resizeCurrentsAscii();
   }
 
-  const rawCell = CA.cellPx * dpr;
-  const effCell = (CA.sceneIdx >= 1) ? Math.max(7.0, rawCell * 0.68) : rawCell;
+  const effCell = (CA.sceneIdx >= 1) ? Math.max(7.0, 7.0 * dpr * 0.68) : (CA.cellPx * dpr);
   const cellW = Math.max(4.0, Math.floor(effCell * 0.62));
   const cellH = Math.max(7.0, Math.floor(effCell));
   const gridCols = Math.max(2, Math.ceil(glc7.width / cellW));
@@ -10593,7 +10592,7 @@ addEventListener('keydown', e => {
   else if (e.key === '7') setMode('findmii');
   else if (e.key === '8') setMode('party');
   else if (e.key === '9') setMode('plane');
-  else if (e.key === '-') setMode('bloxorz');
+  else if (e.key === '\\') setMode('bloxorz');
   else if (e.key === '[') setMode('currents');
   else if (e.key === ']') setMode('vapecity');
   // Mode [ (Interactive ASCII: Currents Op-Art & Marble Madness) controls:
@@ -10619,14 +10618,7 @@ addEventListener('keydown', e => {
   else if ((e.key === 'r' || e.key === 'R') && MODE === 'currents' && CA.sceneIdx >= 1) {
     switchMarbleRoute(null, true);
   }
-  else if ((e.key === '_' || e.key === ',') && MODE === 'currents') {
-    CA.cellPx = Math.max(7, CA.cellPx - 1);
-    flashCurrentsToast(`Cell size: ${CA.cellPx}px`);
-  }
-  else if ((e.key === '=' || e.key === '+') && MODE === 'currents') {
-    CA.cellPx = Math.min(24, CA.cellPx + 1);
-    flashCurrentsToast(`Cell size: ${CA.cellPx}px`);
-  }
+
   else if (e.key === ' ' && MODE === 'currents') {
     e.preventDefault();
     if (CA.sceneIdx >= 1) scatterMarbleMadness(1.15);
