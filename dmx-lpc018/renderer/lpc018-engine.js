@@ -47,18 +47,28 @@
       chMode: 7,
       addresses: [1, 8, 15, 22],
     },
+    '3ch-contiguous': {
+      label: '3CH Compact RGB (d001 · d004 · d007 · d010)',
+      chMode: 3,
+      addresses: [1, 4, 7, 10],
+    },
+    'overlap-d1-4-3ch': {
+      label: 'As-Is Diagnostic 3CH (d001 · d002 · d003 · d004 — Overlapping)',
+      chMode: 3,
+      addresses: [1, 2, 3, 4],
+    },
+    'overlap-d1-4-7ch': {
+      label: 'As-Is Diagnostic 7CH (d001 · d002 · d003 · d004 — Overlapping)',
+      chMode: 7,
+      addresses: [1, 2, 3, 4],
+    },
     '7ch-8spaced': {
       label: '7CH 8-Boundary (A001 · A009 · A017 · A025)',
       chMode: 7,
       addresses: [1, 9, 17, 25],
     },
-    '3ch-contiguous': {
-      label: '3CH Compact RGB (A001 · A004 · A007 · A010)',
-      chMode: 3,
-      addresses: [1, 4, 7, 10],
-    },
     '7ch-unison': {
-      label: '7CH Unison Mirror (All 4 set to A001)',
+      label: '7CH Unison Mirror (All 4 set to 001)',
       chMode: 7,
       addresses: [1, 1, 1, 1],
     },
