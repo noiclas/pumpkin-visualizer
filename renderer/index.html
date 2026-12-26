@@ -205,14 +205,16 @@
         <option value="findmii">7 — PS2 Crowd (Find the Mii)</option>
         <option value="party">8 — Email Party (subject ".")</option>
         <option value="plane">9 — Boeing 777 + Titan (3D)</option>
-        <option value="bloxorz">\ — Bloxorz (33-Stage Beat Game + MilkDrop)</option>
+        <option value="marble3d">; — Marble Madness 3D (Non-ASCII HD + Viz 2 Walls)</option>
         <option value="currents">[ — Interactive ASCII (Currents / Marble Madness / FFT Cliffs)</option>
+        <option value="bloxorz">\ — Bloxorz (33-Stage Beat Game + MilkDrop)</option>
       </select>
       <div class="keys">0  toad+kraken   1  beat dot       2  spectrum
 3  pumpkin       4  head-banger    5  MilkDrop
 6  MD + guy      7  PS2 crowd      8  email party
-9  777 + Titan   \  Bloxorz (N/P game vs MilkDrop bg)
-[  ASCII scenes (N/P scene · R route · M mode · C palette)
+9  777 + Titan   ;  Marble 3D HD (N/P Viz2 walls · V ASCII/HD · R route)
+[  ASCII scenes (N/P scene · V HD · R route · M mode · C palette)
+\  Bloxorz (N/P game vs MilkDrop bg)
 Mode 8: G saved photos · Q clear queue · P pause · R random
 Space / O  POV (0) · follow/orbit (7 & 8)   B / T  board
 F  fullscreen    H  HUD            Esc  setup</div>
@@ -1052,7 +1054,7 @@ function buildBoard() {
     <span class="bd-btns"><button id="bdReset">Reset all</button><button id="bdCopy">Copy JSON</button><button id="bdPaste">Paste JSON</button><button id="bdClose">B ✕</button></span>`;
   el.appendChild(head);
   const modes = document.createElement('div'); modes.className = 'bd-modes';
-  [['toad', '0 Toad+Kraken'], ['calibrate', '1 Beat'], ['spectrum', '2 Spectrum'], ['pumpkin', '3 Painter'], ['headbang', '4 Head-banger'], ['milkdrop', '5 MilkDrop'], ['mdguy', '6 MilkDrop+guy'], ['findmii', '7 PS2 Crowd'], ['party', '8 Party'], ['plane', '9 Plane'], ['bloxorz', '\\ Bloxorz'], ['currents', '[ ASCII Scenes']]
+  [['toad', '0 Toad+Kraken'], ['calibrate', '1 Beat'], ['spectrum', '2 Spectrum'], ['pumpkin', '3 Painter'], ['headbang', '4 Head-banger'], ['milkdrop', '5 MilkDrop'], ['mdguy', '6 MilkDrop+guy'], ['findmii', '7 PS2 Crowd'], ['party', '8 Party'], ['plane', '9 Plane'], ['marble3d', '; Marble 3D'], ['currents', '[ ASCII Scenes'], ['bloxorz', '\\ Bloxorz']]
     .forEach(([m, l]) => { const b = document.createElement('button'); b.textContent = l; b.dataset.mode = m; b.onclick = () => setMode(m); modes.appendChild(b); });
   el.appendChild(modes);
   const status = document.createElement('div'); status.id = 'bdStatus'; status.className = 'bd-status'; el.appendChild(status);
@@ -1336,13 +1338,30 @@ function stepSpectrumBins(dt) {
         for (let k = Math.floor(b0); k <= Math.min(N - 1, Math.ceil(b1)); k++) db = Math.max(db, SPEC.fdb[k]);
       }
       v = Math.max(0, Math.min(1, (db + gain + 90) / 70));
+    } else if (F.level > 0.005 || F.bass > 0.005) {
+      const u = i / Math.max(1, NB - 1);
+      const bW = Math.exp(-Math.pow((u - 0.12) / 0.16, 2));
+      const mW = Math.exp(-Math.pow((u - 0.50) / 0.22, 2));
+      const hW = Math.exp(-Math.pow((u - 0.84) / 0.16, 2));
+      const rip = 0.82 + 0.18 * Math.sin(performance.now() * 0.014 + i * 0.55);
+      v = Math.max(0, Math.min(1, (F.bass * bW * 0.95 + F.mid * mW * 0.85 + F.high * hW * 0.80) * rip));
     }
     SPEC.bars[i] = env(SPEC.bars[i], v, dt, 0.004, 0.06);
     SPEC.peaks[i] = Math.max(v, SPEC.peaks[i] - dt * 0.6);
+    const tArr = AUDIO.time;
+    let wSample = 0;
+    if (a && tArr && tArr.length) {
+      const ti = Math.min(tArr.length - 1, Math.round((i / Math.max(1, NB - 1)) * (tArr.length - 1)));
+      wSample = Math.max(-1, Math.min(1, tArr[ti] * F.sens));
+    } else if (F.level > 0.005 || F.bass > 0.005) {
+      const ph = performance.now() * 0.012;
+      const u = i / Math.max(1, NB - 1);
+      wSample = Math.max(-1, Math.min(1, Math.sin(u * 12.566 + ph) * F.bass * 0.62 + Math.sin(u * 37.7 - ph * 1.9) * F.mid * 0.34));
+    }
     const o = i * 4;
     SPEC.texBytes[o]     = Math.max(0, Math.min(255, Math.round(SPEC.bars[i] * 255)));
     SPEC.texBytes[o + 1] = Math.max(0, Math.min(255, Math.round(SPEC.peaks[i] * 255)));
-    SPEC.texBytes[o + 2] = Math.round((i / Math.max(1, NB - 1)) * 255);
+    SPEC.texBytes[o + 2] = Math.max(0, Math.min(255, Math.round((0.5 + 0.5 * wSample) * 255)));
     SPEC.texBytes[o + 3] = 255;
   }
 }
@@ -2126,9 +2145,13 @@ function mdSize() {
 addEventListener('resize', () => { if (MD.viz) { const [w, h] = mdSize(); MD.viz.setRendererSize(w, h); } });
 
 function updateMdLabelText() {
-  if (MODE === 'currents') {
+  if (MODE === 'marble3d') {
+    const wallTag = CA.hdWallEq ? 'Visualizer 2 Projected Walls' : 'Classic Arcade Walls';
+    const routeTag = MM_ROUTE_NAMES[CA.mmRouteIdx || 0];
+    mdLabel.textContent = `[Marble Madness 3D · Non-ASCII HD · ${wallTag} · ${routeTag}]  ${CA_PALETTE_NAMES[CA.paletteIdx]}   (N/P: Viz2 walls · V: ASCII/HD · R: route · C: palette)`;
+  } else if (MODE === 'currents') {
     const routeTag = CA.sceneIdx >= 1 ? ` · ${MM_ROUTE_NAMES[CA.mmRouteIdx || 0]}` : '';
-    mdLabel.textContent = `[ASCII #${CA.sceneIdx + 1}/${CA_SCENE_NAMES.length} · ${CA_SCENE_NAMES[CA.sceneIdx]}${routeTag}]  ${CA_MODE_NAMES[CA.renderMode]} · ${CA_PALETTE_NAMES[CA.paletteIdx]}   (N/P: scene · R: route · M: glyph · C: palette)`;
+    mdLabel.textContent = `[ASCII #${CA.sceneIdx + 1}/${CA_SCENE_NAMES.length} · ${CA_SCENE_NAMES[CA.sceneIdx]}${routeTag}]  ${CA_MODE_NAMES[CA.renderMode]} · ${CA_PALETTE_NAMES[CA.paletteIdx]}   (N/P: scene · V: HD · R: route · M: glyph · C: palette)`;
   } else if (MODE === 'bloxorz') {
     const stNum = String((BX.stageIdx || 0) + 1).padStart(2, '0');
     const code = BX_STAGES[BX.stageIdx || 0] ? BX_STAGES[BX.stageIdx || 0].code : '780464';
@@ -2150,7 +2173,7 @@ function updateMdLabelText() {
 function toggleMdTitle() {
   MD.pinTitle = !MD.pinTitle;
   clearTimeout(MD.labelTimer);
-  if (MD.pinTitle && (MD_MODES.includes(MODE) || MODE === 'bloxorz' || MODE === 'plane' || MODE === 'toad' || MODE === 'currents')) {
+  if (MD.pinTitle && (MD_MODES.includes(MODE) || MODE === 'bloxorz' || MODE === 'plane' || MODE === 'toad' || MODE === 'currents' || MODE === 'marble3d')) {
     updateMdLabelText();
     mdLabel.style.opacity = 1;
   } else {
@@ -7989,10 +8012,11 @@ const CA = {
   cellProg: null, prog: null, vao: null, atlasTex: null,
   mmMapTex: null, mmTrailTex: null, mmFftTex: null, cellTex: null, cellFbo: null,
   mmRouteIdx: 0,
+  hdWallEq: true,
   cellCols: 0, cellRows: 0,
   mmMapData: new Uint8Array(MM_MAP_SIZE * MM_MAP_SIZE * 4),
   mmTrailData: new Uint8Array(MM_TRAIL_SIZE * MM_TRAIL_SIZE * 4),
-  sceneIdx: 0,   // 0 = Currents Op-Art, 1 = Marble Madness
+  sceneIdx: 0,   // 0 = Currents Op-Art, 1 = Marble Madness, 2 = Marble Madness: FFT Cliffs
   renderMode: 0, // 0 = Hybrid Architectural/Flow Glyphs, 1 = Classic Ramp, 2 = Dense 70-Char
   paletteIdx: 0, // 0 = Aerial Cyan/Blue, 1 = Beginner Gold/Orange, 2 = Ultimate Lime/Red, 3 = Phosphor/Neon, 4 = Silver Mono
   cellPx: 12,
@@ -8500,9 +8524,14 @@ function spawnCurrentsRipple(nx, ny, amp = 1.0) {
 }
 
 function flashCurrentsToast(msg) {
-  if (MODE !== 'currents') return;
-  const tag = `#${CA.sceneIdx + 1}/${CA_SCENE_NAMES.length} ${CA_SCENE_NAMES[CA.sceneIdx]}`;
-  mdLabel.textContent = `[ASCII ${tag}]  ${msg}   (N/P: scene · M: glyph · C: palette · -/+: size)`;
+  if (MODE !== 'currents' && MODE !== 'marble3d') return;
+  if (MODE === 'marble3d') {
+    const wallTag = CA.hdWallEq ? 'Visualizer 2 Projected Walls' : 'Classic Arcade Walls';
+    mdLabel.textContent = `[Marble Madness 3D · Non-ASCII HD · ${wallTag}]  ${msg}   (N/P: Viz2 walls · V: ASCII/HD · R: route · C: palette)`;
+  } else {
+    const tag = `#${CA.sceneIdx + 1}/${CA_SCENE_NAMES.length} ${CA_SCENE_NAMES[CA.sceneIdx]}`;
+    mdLabel.textContent = `[ASCII ${tag}]  ${msg}   (N/P: scene · V: HD · R: route · M: glyph · C: palette)`;
+  }
   mdLabel.style.opacity = 1;
   CA.toastTimer = 2.8;
 }
@@ -8578,6 +8607,8 @@ function initCurrentsAscii() {
       uniform int uMode;
       uniform int uPalette;
       uniform int uScene;
+      uniform int uDirectHd;
+      uniform vec4 uViz2Meters;   // F.bass, F.mid, F.high, F.level
       uniform vec3 uMmCam;        // camBx, camBy, camH
       uniform vec4 uMmBall;       // ballBx, ballBy, ballRb, huePhase
       uniform vec2 uMmSpin;       // rolling spin angles
@@ -8931,12 +8962,287 @@ function initCurrentsAscii() {
         float rScr = ballRb * (MM_ISOX * 1.26) * (1.0 + 0.06 * uAudio.x);
         vec2 relB = p - ballScr;
         float dBall2 = dot(relB, relB);
+
+        vec3 bgCol = vec3(0.0);
+        float bgFlowAng = 1.5708;
+        float bgIsSolid = 0.0;
+        float bgLuma = 0.08;
+
+        if (!hitStage) {
+          vec3 abyssL, abyssR;
+          mmCliffColors(uPalette, 0, abyssL, abyssR);
+          float skyGrad = (uDirectHd == 1) ? (0.68 + 0.42 * clamp(p.y + 0.55, 0.0, 1.0)) : 1.0;
+          bgCol = mix(abyssR, abyssL, 0.35) * 0.22 * skyGrad;
+          bgFlowAng = 1.5708;
+          bgIsSolid = 0.0;
+          bgLuma = 0.08;
+        } else {
+          vec3 beatRipGlow;
+          float ripDh = mmBeatRipple(bHit, hitSurf, beatRipGlow);
+
+          if (hitCliff) {
+            vec3 leftCol, rightCol;
+            mmCliffColors(uPalette, hitMat, leftCol, rightCol);
+            vec3 wallBase = cliffIsLeft ? leftCol : rightCol;
+
+            float along = cliffIsLeft ? fract(bHit.y) : fract(bHit.x);
+            float pillarSeam = smoothstep(0.0, 0.07, along) * smoothstep(0.0, 0.07, 1.0 - along);
+            float dropDist = max(0.0, (hitTopH + ripDh * 0.65) - zHit);
+            float depthFade = clamp(1.04 - dropDist * 0.006, 0.84, 1.04);
+
+            vec3 col = wallBase * (0.28 + 0.76 * pillarSeam) * depthFade;
+            float rimSpill = exp(-dropDist * 0.95);
+            if (hitSurf == ballSurf) {
+              vec4 tr = texture(uMmTrail, fract(bHit / 256.0));
+              col = mix(col, tr.rgb * 1.15, tr.a * rimSpill * 0.55);
+            }
+            col += beatRipGlow * (0.42 + 0.95 * rimSpill) + wallBase * uAudio.x * rimSpill * 0.42;
+
+            if (uScene == 2 && hitMat != 6) {
+              vec2 bFront = cliffIsLeft
+                ? vec2(float(tx) - 0.02, clamp(bHit.y, float(ty) + 0.001, float(ty) + 0.999))
+                : vec2(clamp(bHit.x, float(tx) + 0.001, float(tx) + 0.999), float(ty) - 0.02);
+              int frontSurf = 0;
+              float frontH = mmBaseHeightAt(bFront, frontSurf);
+              bool isAbyssCliff = (frontH < -500.0);
+              float rawWallH = isAbyssCliff ? 99.0 : (hitTopH - frontH);
+
+              if (rawWallH >= 1.05) {
+                float wallCoord = cliffIsLeft ? (-bHit.y) : bHit.x;
+                float uWall = fract(wallCoord / 10.0);
+                bool tieredWall = isAbyssCliff || (rawWallH > 9.5);
+                float effH = tieredWall ? 7.15 : rawWallH;
+                float tierDrop = tieredWall ? mod(max(0.0, hitTopH - zHit), 7.45) : 0.0;
+                bool onGirder = tieredWall && (tierDrop > 7.15);
+                if (!isAbyssCliff && (zHit - frontH) < 0.14 && rawWallH > 9.5) onGirder = true;
+                float vWall = tieredWall
+                  ? clamp(1.0 - tierDrop / 7.15, 0.0, 1.0)
+                  : clamp((zHit - frontH) / max(0.001, rawWallH), 0.0, 1.0);
+
+                float faceShade = cliffIsLeft ? 1.05 : 0.80;
+                vec3 frameSteel = vec3(0.165, 0.184, 0.227);
+                vec3 vizCanvas = vec3(0.028, 0.032, 0.048);
+                if (uPalette == 3) {
+                  frameSteel = vec3(0.08, 0.26, 0.16);
+                  vizCanvas = vec3(0.012, 0.042, 0.024);
+                } else if (uPalette == 4) {
+                  frameSteel = vec3(0.24);
+                  vizCanvas = vec3(0.035);
+                }
+
+                bool outerTrim = (uWall < 0.020 || uWall > 0.980 || vWall < 0.030 || vWall > 0.968) || onGirder;
+                bool innerBezel = !outerTrim && (uWall < 0.032 || uWall > 0.968 || vWall < 0.048 || vWall > 0.950);
+
+                if (outerTrim) {
+                  col = mix(frameSteel * 0.82, wallBase * 0.72, 0.55) * faceShade;
+                } else if (innerBezel) {
+                  col = frameSteel * 1.15 * faceShade;
+                } else {
+                  float uPlot = clamp((uWall - 0.042) / 0.916, 0.0, 1.0);
+                  vec3 scr = vizCanvas;
+
+                  bool hasMeters = (effH >= 2.85);
+                  bool hasScope = (effH >= 1.75);
+                  float sBot = hasMeters ? 0.21 : 0.08;
+                  float sTop = hasScope ? (hasMeters ? 0.72 : 0.69) : 0.91;
+                  float wBot = hasMeters ? 0.76 : 0.74;
+                  float wTop = 0.92;
+
+                  // 1) Top Visualizer 2 Oscilloscope Waveform Box (#2a2f3a frame + #66ccff trace)
+                  if (hasScope && vWall >= wBot - 0.012 && vWall <= wTop + 0.012) {
+                    bool wfBorder = (vWall < wBot || vWall > wTop || uPlot < 0.006 || uPlot > 0.994);
+                    if (wfBorder) {
+                      scr = frameSteel * 1.18;
+                    } else {
+                      scr = vizCanvas * 1.18;
+                      float vWf = (vWall - wBot) / max(0.001, wTop - wBot);
+                      if (abs(vWf - 0.5) < 0.035) scr += frameSteel * 0.35;
+                      float wfPos = uPlot * 95.0;
+                      int wf0 = clamp(int(floor(wfPos)), 0, 95);
+                      int wf1 = min(95, wf0 + 1);
+                      float wfT = fract(wfPos);
+                      float wv0 = texelFetch(uMmFft, ivec2(wf0, 0), 0).b;
+                      float wv1 = texelFetch(uMmFft, ivec2(wf1, 0), 0).b;
+                      float wVal = 0.5 + 0.44 * (mix(wv0, wv1, wfT) * 2.0 - 1.0);
+                      float wSlope = abs(wv1 - wv0) * 1.8;
+                      float wThick = ((uDirectHd == 1) ? 0.075 : 0.14) + wSlope * 0.45;
+                      float wLine = 1.0 - smoothstep(wThick * 0.45, wThick, abs(vWf - wVal));
+                      vec3 wfCol = (uPalette == 3) ? vec3(0.42, 1.0, 0.70) : ((uPalette == 4) ? vec3(0.92) : vec3(0.40, 0.80, 1.00));
+                      scr = mix(scr, wfCol * 1.18, wLine);
+                    }
+                  }
+
+                  // 2) Middle Visualizer 2 96-Bar Log-Frequency Spectrum + BASS / MID / HIGH Zones
+                  if (vWall >= sBot - 0.014 && vWall <= sTop) {
+                    if (vWall < sBot) {
+                      scr = frameSteel * 1.25;
+                    } else {
+                      float vSpec = clamp((vWall - sBot) / max(0.001, sTop - sBot), 0.0, 1.0);
+                      vec3 zoneCol = vec3(0.0);
+                      bool inZone = false;
+                      if (uPlot <= 0.2666) { zoneCol = vec3(1.0, 0.314, 0.314); inZone = true; }
+                      else if (uPlot >= 0.3667 && uPlot <= 0.7042) { zoneCol = vec3(1.0, 0.784, 0.314); inZone = true; }
+                      else if (uPlot >= 0.7791 && uPlot <= 0.9787) { zoneCol = vec3(0.314, 0.784, 1.0); inZone = true; }
+                      if (uPalette == 3) zoneCol = vec3(0.25, 0.95, 0.58);
+                      else if (uPalette == 4) zoneCol = vec3(0.75);
+
+                      if (inZone) {
+                        scr += zoneCol * 0.085;
+                        if (vSpec > 0.955) scr = mix(scr, zoneCol * 0.92, 0.82);
+                      }
+                      float dbGrid = step(0.96, fract(vSpec * 4.0));
+                      scr += frameSteel * dbGrid * 0.24;
+
+                      int binIdx = clamp(int(floor(uPlot * 96.0)), 0, 95);
+                      vec4 fft = texelFetch(uMmFft, ivec2(binIdx, 0), 0);
+                      float barVal = fft.r;
+                      float peakVal = fft.g;
+                      float hueDeg = 220.0 - (float(binIdx) / 96.0) * 220.0;
+                      vec3 kH = vec3(1.0, 2.0 / 3.0, 1.0 / 3.0);
+                      vec3 pH = abs(fract(vec3(hueDeg / 360.0) + kH) * 6.0 - 3.0);
+                      float lgt = 0.45 + 0.20 * barVal;
+                      float chroma = (1.0 - abs(2.0 * lgt - 1.0)) * 0.85;
+                      vec3 barRgb = (lgt - 0.5 * chroma) + chroma * clamp(pH - 1.0, 0.0, 1.0);
+                      if (uPalette == 3) barRgb = mix(vec3(0.08, 0.62, 0.30), vec3(0.52, 1.0, 0.74), barVal);
+                      else if (uPalette == 4) barRgb = vec3(0.52 + 0.48 * barVal);
+
+                      float barSlot = fract(uPlot * 96.0);
+                      float barMask = (uDirectHd == 1)
+                        ? (smoothstep(0.05, 0.14, barSlot) * smoothstep(0.05, 0.14, 1.0 - barSlot))
+                        : (0.45 + 0.55 * step(0.12, barSlot) * step(barSlot, 0.88));
+                      if (barVal > 0.012 && vSpec <= barVal) {
+                        float topHot = smoothstep(max(0.0, barVal - 0.08), barVal, vSpec);
+                        vec3 litBar = barRgb * (1.08 + 0.22 * uAudio.x + 0.18 * topHot);
+                        scr = mix(scr, litBar, barMask);
+                      }
+                      float pkThick = (uDirectHd == 1) ? max(0.018, 0.048 / max(1.2, effH)) : 0.055;
+                      if (peakVal > 0.02 && abs(vSpec - peakVal) <= pkThick) {
+                        scr = mix(scr, vec3(1.0), 0.35 + 0.65 * barMask);
+                      }
+                    }
+                  }
+
+                  // 3) Bottom Visualizer 2 Horizontal Feature Meters (BASS / MID / HIGH / LEVEL) + BEAT Lamp
+                  if (hasMeters && vWall >= 0.065 && vWall <= 0.165) {
+                    if (uPlot < 0.84) {
+                      float mPos = (uPlot / 0.84) * 4.0;
+                      int mIdx = clamp(int(floor(mPos)), 0, 3);
+                      float mFrac = fract(mPos);
+                      if (mFrac < 0.88) {
+                        float mFillU = mFrac / 0.88;
+                        float mVal = (mIdx == 0) ? uViz2Meters.x : ((mIdx == 1) ? uViz2Meters.y : ((mIdx == 2) ? uViz2Meters.z : uViz2Meters.w));
+                        vec3 mCol = (mIdx == 0) ? vec3(1.0, 0.33, 0.33) : ((mIdx == 1) ? vec3(1.0, 0.80, 0.33) : ((mIdx == 2) ? vec3(0.33, 0.80, 1.0) : vec3(0.87)));
+                        if (uPalette == 3) mCol = vec3(0.35, 1.0, 0.66);
+                        else if (uPalette == 4) mCol = vec3(0.88);
+                        vec3 trackBg = vec3(0.102, 0.114, 0.145);
+                        scr = (mFillU <= clamp(mVal, 0.0, 1.0)) ? mCol : trackBg;
+                      }
+                    } else if (uPlot > 0.875 && uPlot < 0.975) {
+                      vec2 lc = vec2((uPlot - 0.925) / 0.042, (vWall - 0.115) / 0.046);
+                      float ld = length(lc);
+                      if (ld <= 1.0) {
+                        bool beatLit = (uAudio.x > 0.36);
+                        vec3 lampOn = (uPalette == 3) ? vec3(0.45, 1.0, 0.72) : ((uPalette == 4) ? vec3(1.0) : vec3(1.0, 0.19, 0.19));
+                        vec3 lampOff = (uPalette == 3) ? vec3(0.05, 0.22, 0.12) : ((uPalette == 4) ? vec3(0.22) : vec3(0.227, 0.078, 0.078));
+                        scr = beatLit ? lampOn : lampOff;
+                      }
+                    }
+                  }
+
+                  col = scr * faceShade;
+                }
+                if (hitSurf == ballSurf) {
+                  vec4 tr = texture(uMmTrail, fract(bHit / 256.0));
+                  col += tr.rgb * tr.a * rimSpill * 0.26;
+                }
+                col += beatRipGlow * (0.22 + 0.55 * rimSpill);
+              }
+            }
+
+            bgCol = col;
+            bgFlowAng = 1.5708;
+            bgIsSolid = 0.85;
+            bgLuma = clamp(dot(bgCol, vec3(0.299, 0.587, 0.114)), 0.08, 1.0);
+          } else {
+            vec2 bSurf = bHit - vec2(ripDh * 0.36);
+            float fx = fract(bSurf.x), fy = fract(bSurf.y);
+            float edgeDist = min(min(fx, 1.0 - fx), min(fy, 1.0 - fy));
+            float gridInterior = smoothstep(0.035, 0.095, edgeDist);
+
+            vec3 tileRgb;
+            if (hitMat == 2) {
+              tileRgb = vec3(0.44, 0.92, 0.96);
+            } else if (hitMat == 3) {
+              tileRgb = vec3(1.00, 0.30, 0.24);
+            } else if (hitMat == 5) {
+              tileRgb = vec3(0.76, 0.88, 0.98);
+            } else if (hitMat == 6) {
+              float fShade = (fx > fy) ? 0.76 : 1.10;
+              tileRgb = vec3(0.56, 0.44, 1.00) * fShade;
+              gridInterior = mix(0.70, 1.0, gridInterior);
+            } else if (hitMat == 7) {
+              vec2 fc = vec2(fx, fy) - 0.5;
+              float facet = (fc.x + fc.y < 0.0) ? 1.12 : ((fc.x < fc.y) ? 0.86 : 0.46);
+              tileRgb = vec3(0.95, 0.97, 1.00) * facet;
+              gridInterior = 1.0;
+            } else {
+              float baseGrey = 0.88;
+              if (hitMat == 1 || hitMat == 4 || uPalette == 1) {
+                float chk = mod(floor(bHit.x) + floor(bHit.y), 2.0);
+                baseGrey = (chk < 0.5) ? 0.95 : 0.66;
+              }
+              if (hitSlope == 2 || hitSlope == 3) baseGrey = 0.52;
+              else if (hitSlope == 1 || hitSlope == 4) baseGrey = 1.06;
+              tileRgb = vec3(baseGrey, baseGrey * 1.01, baseGrey * 1.03);
+
+              if (hitMat == 4) {
+                float chev = abs(fy - 0.5 - abs(fx - 0.5) * 0.85);
+                if (chev < 0.18) tileRgb = vec3(0.95, 0.20, 0.16);
+              }
+            }
+            if (uPalette == 3 && hitMat != 3 && hitMat != 6) {
+              tileRgb *= vec3(0.42, 1.0, 0.68);
+            }
+            if (uDirectHd == 1 && hitMat != 7) {
+              float topBevel = smoothstep(0.14, 0.04, min(fx, fy)) * gridInterior;
+              float botBevel = smoothstep(0.14, 0.04, min(1.0 - fx, 1.0 - fy)) * gridInterior;
+              tileRgb += vec3(0.065) * topBevel - vec3(0.055) * botBevel;
+            }
+
+            int occSurf;
+            float hOcc = mmBaseHeightAt(bHit + vec2(-1.15, 0.22), occSurf);
+            float castShadow = (hOcc > zHit + 0.75) ? 0.44 : 1.0;
+
+            vec2 dBallFloor = bHit - (ballB + vec2(0.18, -0.06));
+            float ballShadow = 1.0 - 0.66 * exp(-dot(dBallFloor, dBallFloor) / max(1e-4, ballRb * ballRb * 0.82));
+
+            vec4 tr = texture(uMmTrail, fract(bHit / 256.0));
+            float trailAlpha = (hitSurf == ballSurf) ? tr.a : 0.0;
+            vec3 trailGlow = tr.rgb * (1.16 + 0.24 * uAudio.x);
+
+            vec3 shadedTile = tileRgb * castShadow * ballShadow * (1.0 + ripDh * 0.75);
+            shadedTile = mix(shadedTile, trailGlow * (0.62 + 0.38 * castShadow), clamp(trailAlpha * 0.88, 0.0, 0.92));
+            shadedTile += beatRipGlow;
+
+            bgCol = shadedTile * (0.20 + 0.80 * gridInterior);
+            if (gridInterior < 0.50) {
+              float dxEdge = min(fx, 1.0 - fx);
+              float dyEdge = min(fy, 1.0 - fy);
+              bgFlowAng = (dxEdge < dyEdge) ? -0.46365 : 0.46365;
+              bgIsSolid = 0.0;
+            } else {
+              bgFlowAng = 0.0;
+              bgIsSolid = 1.0;
+            }
+            bgLuma = clamp(dot(bgCol, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+          }
+        }
+
         if (dBall2 < rScr * rScr) {
           vec2 sn = relB / rScr;
           float sz = sqrt(max(0.0, 1.0 - dot(sn, sn)));
           float tBall = 0.5 * ((ballB.x - b0.x) + (ballB.y - b0.y)) - sz * ballRb * 0.65;
           if (!hitStage || tBall <= tHit + 0.35) {
-            outIsSolid = 1.0;
             vec3 N = normalize(vec3(sn, sz));
             float cx = cos(uMmSpin.x), sx = sin(uMmSpin.x);
             float cy = cos(uMmSpin.y), sy = sin(uMmSpin.y);
@@ -8952,148 +9258,25 @@ function initCurrentsAscii() {
 
             vec3 lightDir = normalize(vec3(-0.48, 0.58, 0.66));
             float diff = 0.40 + 0.65 * max(0.0, dot(N, lightDir));
-            float spec = pow(max(1e-4, dot(reflect(vec3(0.0, 0.0, -1.0), N), lightDir)), 18.0);
+            float spec = pow(max(1e-4, dot(reflect(vec3(0.0, 0.0, -1.0), N), lightDir)), 22.0);
             float rimDark = smoothstep(0.0, 0.24, sz);
 
-            outCol = (mCol * diff + vec3(spec * 1.25)) * (0.36 + 0.68 * rimDark);
+            vec3 sphereCol = (mCol * diff + vec3(spec * 1.25)) * (0.36 + 0.68 * rimDark);
+            float edgeAA = (uDirectHd == 1)
+              ? smoothstep(rScr, max(0.0, rScr - 1.65 / max(1.0, min(uRes.x, uRes.y))), sqrt(dBall2))
+              : 1.0;
+            outCol = mix(bgCol, sphereCol, edgeAA);
+            outIsSolid = 1.0;
             float luma = clamp(dot(outCol, vec3(0.299, 0.587, 0.114)), 0.18, 1.0);
             outFlowAng = atan(N.y, N.x + 1e-5) + 1.5708;
             return vec3(luma, outFlowAng, 1.0);
           }
         }
 
-        if (!hitStage) {
-          vec3 abyssL, abyssR;
-          mmCliffColors(uPalette, 0, abyssL, abyssR);
-          outCol = mix(abyssR, abyssL, 0.35) * 0.22;
-          outFlowAng = 1.5708;
-          outIsSolid = 0.0;
-          return vec3(0.08, outFlowAng, 0.0);
-        }
-
-        vec3 beatRipGlow;
-        float ripDh = mmBeatRipple(bHit, hitSurf, beatRipGlow);
-
-        if (hitCliff) {
-          vec3 leftCol, rightCol;
-          mmCliffColors(uPalette, hitMat, leftCol, rightCol);
-          vec3 wallBase = cliffIsLeft ? leftCol : rightCol;
-
-          float along = cliffIsLeft ? fract(bHit.y) : fract(bHit.x);
-          float pillarSeam = smoothstep(0.0, 0.07, along) * smoothstep(0.0, 0.07, 1.0 - along);
-          float dropDist = max(0.0, (hitTopH + ripDh * 0.65) - zHit);
-          float depthFade = clamp(1.04 - dropDist * 0.006, 0.84, 1.04);
-
-          vec3 col = wallBase * (0.28 + 0.76 * pillarSeam) * depthFade;
-          float rimSpill = exp(-dropDist * 0.95);
-          if (hitSurf == ballSurf) {
-            vec4 tr = texture(uMmTrail, fract(bHit / 256.0));
-            col = mix(col, tr.rgb * 1.15, tr.a * rimSpill * 0.55);
-          }
-          col += beatRipGlow * (0.42 + 0.95 * rimSpill) + wallBase * uAudio.x * rimSpill * 0.42;
-          if (uScene == 2) {
-            float wallSpan = cliffIsLeft ? (bHit.y - uMmCam.y) : (bHit.x - uMmCam.x);
-            float binU = fract(0.5 + wallSpan * 0.032 + (cliffIsLeft ? 0.0 : 0.5));
-            int binIdx = clamp(int(floor(binU * 96.0)), 0, 95);
-            vec4 fft = texelFetch(uMmFft, ivec2(binIdx, 0), 0);
-            float barVal = fft.r;
-            float peakVal = fft.g;
-            float wallY = clamp(1.0 - dropDist / 6.8, 0.0, 1.0);
-            float hueDeg = 220.0 - (float(binIdx) / 96.0) * 220.0;
-            vec3 kH = vec3(1.0, 2.0 / 3.0, 1.0 / 3.0);
-            vec3 pH = abs(fract(vec3(hueDeg / 360.0) + kH) * 6.0 - 3.0);
-            float lgt = 0.45 + 0.20 * barVal;
-            float chroma = (1.0 - abs(2.0 * lgt - 1.0)) * 0.85;
-            vec3 specRgb = (lgt - 0.5 * chroma) + chroma * clamp(pH - 1.0, 0.0, 1.0);
-            if (uPalette == 3) specRgb = mix(vec3(0.05, 0.55, 0.25), vec3(0.45, 1.0, 0.68), barVal);
-            else if (uPalette == 4) specRgb = vec3(0.55 + 0.45 * barVal);
-            float colSlot = fract(wallSpan * 1.5);
-            float barGap = smoothstep(0.0, 0.11, colSlot) * smoothstep(0.0, 0.11, 1.0 - colSlot);
-            float ledSeg = 0.72 + 0.28 * step(0.18, fract(zHit * 2.0));
-            float inBar = step(wallY, barVal) * step(0.02, barVal);
-            float inPeak = (1.0 - step(0.048, abs(wallY - peakVal))) * step(0.03, peakVal);
-            vec3 darkWall = col * 0.34;
-            vec3 litBar = specRgb * (1.18 + 0.36 * uAudio.x) * ledSeg * (0.35 + 0.65 * barGap);
-            col = mix(darkWall, litBar, inBar);
-            col = mix(col, vec3(1.0, 1.0, 1.0), inPeak * (0.45 + 0.55 * barGap));
-          }
-
-          outCol = col;
-          outFlowAng = 1.5708;
-          outIsSolid = 0.85;
-          float luma = clamp(dot(outCol, vec3(0.299, 0.587, 0.114)), 0.12, 1.0);
-          return vec3(luma, outFlowAng, outIsSolid);
-        }
-
-        vec2 bSurf = bHit - vec2(ripDh * 0.36);
-        float fx = fract(bSurf.x), fy = fract(bSurf.y);
-        float edgeDist = min(min(fx, 1.0 - fx), min(fy, 1.0 - fy));
-        float gridInterior = smoothstep(0.035, 0.095, edgeDist);
-
-        vec3 tileRgb;
-        if (hitMat == 2) {
-          tileRgb = vec3(0.44, 0.92, 0.96);
-        } else if (hitMat == 3) {
-          tileRgb = vec3(1.00, 0.30, 0.24);
-        } else if (hitMat == 5) {
-          tileRgb = vec3(0.76, 0.88, 0.98);
-        } else if (hitMat == 6) {
-          float fShade = (fx > fy) ? 0.76 : 1.10;
-          tileRgb = vec3(0.56, 0.44, 1.00) * fShade;
-          gridInterior = mix(0.70, 1.0, gridInterior);
-        } else if (hitMat == 7) {
-          vec2 fc = vec2(fx, fy) - 0.5;
-          float facet = (fc.x + fc.y < 0.0) ? 1.12 : ((fc.x < fc.y) ? 0.86 : 0.46);
-          tileRgb = vec3(0.95, 0.97, 1.00) * facet;
-          gridInterior = 1.0;
-        } else {
-          float baseGrey = 0.88;
-          if (hitMat == 1 || hitMat == 4 || uPalette == 1) {
-            float chk = mod(floor(bHit.x) + floor(bHit.y), 2.0);
-            baseGrey = (chk < 0.5) ? 0.95 : 0.66;
-          }
-          if (hitSlope == 2 || hitSlope == 3) baseGrey = 0.52;
-          else if (hitSlope == 1 || hitSlope == 4) baseGrey = 1.06;
-          tileRgb = vec3(baseGrey, baseGrey * 1.01, baseGrey * 1.03);
-
-          if (hitMat == 4) {
-            float chev = abs(fy - 0.5 - abs(fx - 0.5) * 0.85);
-            if (chev < 0.18) tileRgb = vec3(0.95, 0.20, 0.16);
-          }
-        }
-        if (uPalette == 3 && hitMat != 3 && hitMat != 6) {
-          tileRgb *= vec3(0.42, 1.0, 0.68);
-        }
-
-        int occSurf;
-        float hOcc = mmBaseHeightAt(bHit + vec2(-1.15, 0.22), occSurf);
-        float castShadow = (hOcc > zHit + 0.75) ? 0.44 : 1.0;
-
-        vec2 dBallFloor = bHit - (ballB + vec2(0.18, -0.06));
-        float ballShadow = 1.0 - 0.66 * exp(-dot(dBallFloor, dBallFloor) / max(1e-4, ballRb * ballRb * 0.82));
-
-        vec4 tr = texture(uMmTrail, fract(bHit / 256.0));
-        float trailAlpha = (hitSurf == ballSurf) ? tr.a : 0.0;
-        vec3 trailGlow = tr.rgb * (1.16 + 0.24 * uAudio.x);
-
-        vec3 shadedTile = tileRgb * castShadow * ballShadow * (1.0 + ripDh * 0.75);
-        shadedTile = mix(shadedTile, trailGlow * (0.62 + 0.38 * castShadow), clamp(trailAlpha * 0.88, 0.0, 0.92));
-        shadedTile += beatRipGlow;
-
-        outCol = shadedTile * (0.20 + 0.80 * gridInterior);
-
-        if (gridInterior < 0.50) {
-          float dxEdge = min(fx, 1.0 - fx);
-          float dyEdge = min(fy, 1.0 - fy);
-          outFlowAng = (dxEdge < dyEdge) ? -0.46365 : 0.46365;
-          outIsSolid = 0.0;
-        } else {
-          outFlowAng = 0.0;
-          outIsSolid = 1.0;
-        }
-
-        float luma = clamp(dot(outCol, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
-        return vec3(luma, outFlowAng, outIsSolid);
+        outCol = bgCol;
+        outFlowAng = bgFlowAng;
+        outIsSolid = bgIsSolid;
+        return vec3(bgLuma, outFlowAng, outIsSolid);
       }
 
       vec3 evalAsciiScene(vec2 p, out vec3 outCol, out float outFlowAng, out float outIsSolid) {
@@ -9143,9 +9326,17 @@ function initCurrentsAscii() {
       }
 
       void main() {
+        float minDim = min(uRes.x, uRes.y);
+        if (uDirectHd == 1) {
+          vec2 p = (gl_FragCoord.xy - 0.5 * uRes) / minDim;
+          p.y = -p.y;
+          vec3 col; float flowAng; float isSolid;
+          evalAsciiScene(p, col, flowAng, isSolid);
+          fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+          return;
+        }
         vec2 cellIdx = floor(gl_FragCoord.xy);
         vec2 cellCenterPix = (cellIdx + 0.5) * uCellDim;
-        float minDim = min(uRes.x, uRes.y);
         vec2 p = (cellCenterPix - 0.5 * uRes) / minDim;
         p.y = -p.y;
 
@@ -9303,6 +9494,8 @@ function initCurrentsAscii() {
       uMode: gl.getUniformLocation(cellProg, 'uMode'),
       uPalette: gl.getUniformLocation(cellProg, 'uPalette'),
       uScene: gl.getUniformLocation(cellProg, 'uScene'),
+      uDirectHd: gl.getUniformLocation(cellProg, 'uDirectHd'),
+      uViz2Meters: gl.getUniformLocation(cellProg, 'uViz2Meters'),
       uMmCam: gl.getUniformLocation(cellProg, 'uMmCam'),
       uMmBall: gl.getUniformLocation(cellProg, 'uMmBall'),
       uMmFft: gl.getUniformLocation(cellProg, 'uMmFft'),
@@ -9323,7 +9516,7 @@ function initCurrentsAscii() {
     };
     resizeCurrentsAscii();
     CA.ready = true;
-    if (MODE === 'currents') glc7.style.display = 'block';
+    if (MODE === 'currents' || MODE === 'marble3d') glc7.style.display = 'block';
   } catch (e) {
     console.error('Currents ASCII WebGL2 init failed:', e);
     CA.failed = true;
@@ -9349,9 +9542,9 @@ function screenToCurrentsCoords(clientX, clientY) {
 }
 
 glc7.addEventListener('pointerdown', e => {
-  if (MODE !== 'currents') return;
+  if (MODE !== 'currents' && MODE !== 'marble3d') return;
   const p = screenToCurrentsCoords(e.clientX, e.clientY);
-  if (CA.sceneIdx >= 1) {
+  if (MODE === 'marble3d' || CA.sceneIdx >= 1) {
     const b = CA.mmBall;
     const bh = mmSampleTileHeightJS(b.x, b.y) ?? CA.mmCam.h;
     const bScr = mmWorldToScreen(b.x, b.y, bh + b.rb * 0.85);
@@ -9378,13 +9571,13 @@ glc7.addEventListener('pointerdown', e => {
   }
 });
 glc7.addEventListener('pointermove', e => {
-  if (MODE !== 'currents') return;
+  if (MODE !== 'currents' && MODE !== 'marble3d') return;
   const p = screenToCurrentsCoords(e.clientX, e.clientY);
   CA.ptrVx = (p.x - CA.ptrX) * 14.0;
   CA.ptrVy = (p.y - CA.ptrY) * 14.0;
   CA.ptrX = p.x; CA.ptrY = p.y;
   CA.ptrActive = 1.0;
-  if (CA.sceneIdx >= 1 && CA.mmDragging) {
+  if ((MODE === 'marble3d' || CA.sceneIdx >= 1) && CA.mmDragging) {
     const b = CA.mmBall;
     const bh = mmSampleTileHeightJS(b.x, b.y) ?? CA.mmCam.h;
     const wp = mmScreenToWorldAtCamH(p.x, p.y, bh);
@@ -9418,8 +9611,8 @@ addEventListener('pointerup', () => {
   CA.mmDragging = false;
 });
 glc7.addEventListener('dblclick', () => {
-  if (MODE !== 'currents') return;
-  if (CA.sceneIdx >= 1) {
+  if (MODE !== 'currents' && MODE !== 'marble3d') return;
+  if (MODE === 'marble3d' || CA.sceneIdx >= 1) {
     CA.mmBall.x = 237.5; CA.mmBall.y = 243.5; CA.mmBall.vx = 0; CA.mmBall.vy = 0;
     CA.mmBall.prevX = 237.5; CA.mmBall.prevY = 243.5; CA.mmBall.wpIdx = 1;
     CA.mmCam.x = 237.5; CA.mmCam.y = 242.0; CA.mmCam.h = 58.0;
@@ -9560,9 +9753,12 @@ function drawCurrentsAscii(dt, now) {
   if (!CA.ready) { if (!CA.failed) initCurrentsAscii(); return; }
   if (glc7.style.display !== 'block') glc7.style.display = 'block';
 
+  const isHdMode = (MODE === 'marble3d');
+  const activeScene = isHdMode ? (CA.hdWallEq ? 2 : 1) : CA.sceneIdx;
+
   if (CA.toastTimer > 0) {
     CA.toastTimer -= dt;
-    if (CA.toastTimer <= 0 && MODE === 'currents') {
+    if (CA.toastTimer <= 0 && (MODE === 'currents' || MODE === 'marble3d')) {
       if (MD.pinTitle) { updateMdLabelText(); mdLabel.style.opacity = 1; }
       else mdLabel.style.opacity = 0;
     }
@@ -9570,12 +9766,12 @@ function drawCurrentsAscii(dt, now) {
 
   if (F.beat) {
     CA.beatPulse = Math.max(CA.beatPulse, 0.72 + 0.28 * F.beatStr);
-    if (CA.sceneIdx === 0 && F.beatStr > 0.55) spawnCurrentsRipple(CA.ballX, CA.ballY, 0.65 * F.beatStr);
+    if (activeScene === 0 && F.beatStr > 0.55) spawnCurrentsRipple(CA.ballX, CA.ballY, 0.65 * F.beatStr);
   }
   CA.beatPulse *= Math.exp(-dt * 7.2);
   if (X.drop) {
     CA.dropWave = 1.0;
-    if (CA.sceneIdx === 0) spawnCurrentsRipple(CA.ballX, CA.ballY, 1.55);
+    if (activeScene === 0) spawnCurrentsRipple(CA.ballX, CA.ballY, 1.55);
   }
   CA.dropWave *= Math.exp(-dt * 2.4);
   CA.bassSplit = env(CA.bassSplit, clamp01((F.bass - 0.32) * 1.45), dt, 0.03, 0.16);
@@ -9584,14 +9780,14 @@ function drawCurrentsAscii(dt, now) {
   const flowSpeed = 0.62 + 1.15 * clamp01(X.relLevel) + 0.85 * CA.beatPulse + 0.95 * CA.dropWave;
   CA.flowPhase += dt * flowSpeed;
 
-  if (CA.sceneIdx === 2) {
+  if (activeScene === 2) {
     stepSpectrumBins(dt);
     if (CA.gl && CA.mmFftTex) {
       CA.gl.bindTexture(CA.gl.TEXTURE_2D, CA.mmFftTex);
       CA.gl.texSubImage2D(CA.gl.TEXTURE_2D, 0, 0, 0, NB, 1, CA.gl.RGBA, CA.gl.UNSIGNED_BYTE, SPEC.texBytes);
     }
   }
-  if (CA.sceneIdx >= 1) {
+  if (activeScene >= 1) {
     updateMarbleMadnessStage(dt);
   } else if (!CA.dragging) {
     const homeX = 0.04 + Math.sin(now * 0.55) * 0.025;
@@ -9616,13 +9812,13 @@ function drawCurrentsAscii(dt, now) {
     resizeCurrentsAscii();
   }
 
-  const effCell = (CA.sceneIdx >= 1) ? Math.max(7.0, 7.0 * dpr * 0.68) : (CA.cellPx * dpr);
+  const effCell = (activeScene >= 1) ? Math.max(7.0, 7.0 * dpr * 0.68) : (CA.cellPx * dpr);
   const cellW = Math.max(4.0, Math.floor(effCell * 0.62));
   const cellH = Math.max(7.0, Math.floor(effCell));
   const gridCols = Math.max(2, Math.ceil(glc7.width / cellW));
   const gridRows = Math.max(2, Math.ceil(glc7.height / cellH));
 
-  if (CA.cellCols !== gridCols || CA.cellRows !== gridRows) {
+  if (!isHdMode && (CA.cellCols !== gridCols || CA.cellRows !== gridRows)) {
     CA.cellCols = gridCols;
     CA.cellRows = gridRows;
     gl.bindTexture(gl.TEXTURE_2D, CA.cellTex);
@@ -9630,8 +9826,13 @@ function drawCurrentsAscii(dt, now) {
   }
 
   const CL = CA.cellLocs;
-  gl.bindFramebuffer(gl.FRAMEBUFFER, CA.cellFbo);
-  gl.viewport(0, 0, gridCols, gridRows);
+  if (isHdMode) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, glc7.width, glc7.height);
+  } else {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, CA.cellFbo);
+    gl.viewport(0, 0, gridCols, gridRows);
+  }
   gl.useProgram(CA.cellProg);
   gl.bindVertexArray(CA.vao);
 
@@ -9659,7 +9860,9 @@ function drawCurrentsAscii(dt, now) {
   gl.uniform4fv(CL.uRip3, CA.ripples[3]);
   gl.uniform1i(CL.uMode, CA.renderMode);
   gl.uniform1i(CL.uPalette, CA.paletteIdx);
-  gl.uniform1i(CL.uScene, CA.sceneIdx);
+  gl.uniform1i(CL.uScene, activeScene);
+  gl.uniform1i(CL.uDirectHd, isHdMode ? 1 : 0);
+  gl.uniform4f(CL.uViz2Meters, F.bass, F.mid, F.high, F.level);
   gl.uniform3f(CL.uMmCam, CA.mmCam.x, CA.mmCam.y, CA.mmCam.h);
   gl.uniform4f(CL.uMmBall, CA.mmBall.x, CA.mmBall.y, CA.mmBall.rb, CA.mmBall.huePhase);
   gl.uniform2f(CL.uMmSpin, CA.mmBall.spinX, CA.mmBall.spinY);
@@ -9667,6 +9870,7 @@ function drawCurrentsAscii(dt, now) {
   gl.uniform4fv(CL.uMmRip, CA.mmRipBuf);
   gl.uniform4iv(CL.uMmRipSurf, CA.mmRipSurfBuf);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (isHdMode) return;
 
   const L = CA.locs;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -9685,7 +9889,7 @@ function drawCurrentsAscii(dt, now) {
   gl.uniform2f(L.uCellDim, cellW, cellH);
   gl.uniform2i(L.uGridSize, gridCols, gridRows);
   gl.uniform4f(L.uAudio, CA.beatPulse, CA.bassSplit, CA.midTurb, CA.dropWave);
-  gl.uniform1i(L.uScene, CA.sceneIdx);
+  gl.uniform1i(L.uScene, activeScene);
   gl.uniform1i(L.uPalette, CA.paletteIdx);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
@@ -10456,7 +10660,7 @@ function frame(t) {
       if (MODE === 'toad') drawToadKraken(dt, now);
       else if (MODE === 'vapecity') drawVapeCity(dt, now);
       else if (MODE === 'bloxorz') drawBloxorz(dt, now);
-      else if (MODE === 'currents') drawCurrentsAscii(dt, now);
+      else if (MODE === 'currents' || MODE === 'marble3d') drawCurrentsAscii(dt, now);
       else if (MODE === 'spectrum') drawSpectrum(dt, now);
       else if (MODE === 'pumpkin') drawPumpkin(dt, now);
       else if (MODE === 'headbang') drawHeadbang(dt, now);
@@ -10483,7 +10687,7 @@ function frame(t) {
   }
 }
 
-const MODES = ['toad', 'calibrate', 'spectrum', 'pumpkin', 'headbang', 'milkdrop', 'mdguy', 'findmii', 'party', 'plane', 'bloxorz', 'currents', 'vapecity'];
+const MODES = ['toad', 'calibrate', 'spectrum', 'pumpkin', 'headbang', 'milkdrop', 'mdguy', 'findmii', 'party', 'plane', 'marble3d', 'currents', 'bloxorz', 'vapecity'];
 let MODE = 'calibrate';
 try { const m = localStorage.getItem('viz-mode'); if (MODES.includes(m)) MODE = m; } catch (e) {}
 const modeSel = document.getElementById('mode');
@@ -10502,7 +10706,7 @@ function setMode(m) {
   glc4.style.display = m === 'plane' && PL.ready ? 'block' : 'none';
   glc5.style.display = m === 'party' && EP.ready ? 'block' : 'none';
   glc6.style.display = m === 'vapecity' && VC.ready ? 'block' : 'none';
-  glc7.style.display = m === 'currents' && CA.ready ? 'block' : 'none';
+  glc7.style.display = (m === 'currents' || m === 'marble3d') && CA.ready ? 'block' : 'none';
   glc8.style.display = m === 'bloxorz' && BX.ready ? 'block' : 'none';
   if (m === 'bloxorz') {
     mdc.style.display = (BX.bgMode === 'milkdrop' && MD.viz) ? 'block' : 'none';
@@ -10513,7 +10717,9 @@ function setMode(m) {
   }
   if (m !== 'party') { setPartyToast('hide'); EP.drawerOpen = false; }
   updatePartyHudAndDrawer();
-  if (m === 'currents') {
+  if (m === 'marble3d') {
+    flashCurrentsToast(`${MM_ROUTE_NAMES[CA.mmRouteIdx || 0]} · ${CA_PALETTE_NAMES[CA.paletteIdx]}`);
+  } else if (m === 'currents') {
     flashCurrentsToast(`${CA_MODE_NAMES[CA.renderMode]} · ${CA_PALETTE_NAMES[CA.paletteIdx]}`);
   } else if (MD_MODES.includes(m) || m === 'plane' || m === 'toad') {
     if (MD.pinTitle) { updateMdLabelText(); mdLabel.style.opacity = 1; }
@@ -10592,10 +10798,25 @@ addEventListener('keydown', e => {
   else if (e.key === '7') setMode('findmii');
   else if (e.key === '8') setMode('party');
   else if (e.key === '9') setMode('plane');
+  else if (e.key === ';') setMode('marble3d');
   else if (e.key === '\\') setMode('bloxorz');
   else if (e.key === '[') setMode('currents');
   else if (e.key === ']') setMode('vapecity');
-  // Mode [ (Interactive ASCII: Currents Op-Art & Marble Madness) controls:
+  // Mode ; (Non-ASCII HD Marble Madness 3D) & Mode [ (Interactive ASCII) controls:
+  else if ((e.key === 'v' || e.key === 'V') && (MODE === 'marble3d' || MODE === 'currents')) {
+    if (MODE === 'marble3d') {
+      CA.sceneIdx = CA.hdWallEq ? 2 : 1;
+      setMode('currents');
+    } else {
+      if (CA.sceneIdx >= 1) CA.hdWallEq = (CA.sceneIdx === 2);
+      setMode('marble3d');
+    }
+  }
+  else if ((e.key === 'n' || e.key === 'N' || e.key === 'p' || e.key === 'P') && MODE === 'marble3d') {
+    CA.hdWallEq = !CA.hdWallEq;
+    if (MD.pinTitle) updateMdLabelText();
+    flashCurrentsToast(CA.hdWallEq ? 'Walls: Visualizer 2 Projected Spectrum' : 'Walls: Classic Arcade Cliffs');
+  }
   else if ((e.key === 'n' || e.key === 'N') && MODE === 'currents') {
     stepAsciiScene(1);
   }
@@ -10607,7 +10828,7 @@ addEventListener('keydown', e => {
     if (MD.pinTitle) updateMdLabelText();
     flashCurrentsToast(`Mode: ${CA_MODE_NAMES[CA.renderMode]}`);
   }
-  else if ((e.key === 'c' || e.key === 'C') && MODE === 'currents') {
+  else if ((e.key === 'c' || e.key === 'C') && (MODE === 'currents' || MODE === 'marble3d')) {
     CA.paletteIdx = (CA.paletteIdx + 1) % 5;
     if (MD.pinTitle) updateMdLabelText();
     flashCurrentsToast(`Palette: ${CA_PALETTE_NAMES[CA.paletteIdx]}`);
@@ -10615,13 +10836,12 @@ addEventListener('keydown', e => {
   else if ((e.key === 'n' || e.key === 'N' || e.key === 'p' || e.key === 'P') && MODE === 'bloxorz') {
     toggleBloxorzBg();
   }
-  else if ((e.key === 'r' || e.key === 'R') && MODE === 'currents' && CA.sceneIdx >= 1) {
+  else if ((e.key === 'r' || e.key === 'R') && (MODE === 'marble3d' || (MODE === 'currents' && CA.sceneIdx >= 1))) {
     switchMarbleRoute(null, true);
   }
-
-  else if (e.key === ' ' && MODE === 'currents') {
+  else if (e.key === ' ' && (MODE === 'currents' || MODE === 'marble3d')) {
     e.preventDefault();
-    if (CA.sceneIdx >= 1) scatterMarbleMadness(1.15);
+    if (MODE === 'marble3d' || CA.sceneIdx >= 1) scatterMarbleMadness(1.15);
     else spawnCurrentsRipple(CA.ballX, CA.ballY, 1.4);
   }
   // Mode 8 (Email Party) Queue, Saved Photos & Plaza controls:
