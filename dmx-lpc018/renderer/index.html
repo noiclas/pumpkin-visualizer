@@ -1,0 +1,1664 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BETOPPER LPC018 ×4 — DMX512 Calibration & Visualizer Studio</title>
+<style>
+  :root {
+    --bg: #07090e;
+    --panel: #0e121b;
+    --panel2: #131926;
+    --border: #222b3d;
+    --text: #e7ecf5;
+    --muted: #8a95ab;
+    --cyan: #2be4ff;
+    --green: #2ee88a;
+    --amber: #ffb838;
+    --red: #ff4455;
+    --magenta: #ff38b8;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.42 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+    overflow: hidden; user-select: none;
+  }
+  .app {
+    display: grid;
+    grid-template-rows: auto 255px 1fr auto;
+    height: 100vh;
+  }
+  /* Top bar */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 9px 14px; background: #0a0d14; border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-title { font-weight: 700; font-size: 14px; letter-spacing: 0.2px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+    border: 1px solid var(--border); background: var(--panel2);
+  }
+  .badge.live { border-color: rgba(46,232,138,0.5); color: var(--green); background: rgba(46,232,138,0.1); }
+  .badge.sim  { border-color: rgba(255,184,56,0.45); color: var(--amber); background: rgba(255,184,56,0.1); }
+  .badge.err  { border-color: rgba(255,68,85,0.5); color: var(--red); background: rgba(255,68,85,0.12); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: inline-block; }
+
+  .controls-inline { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  button, select, input[type="number"], input[type="text"] {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 5px 9px; font: inherit; font-size: 12px;
+  }
+  button { cursor: pointer; transition: background 0.12s, border-color 0.12s; }
+  button:hover { background: #1b2334; border-color: #364563; }
+  button.primary { background: #143647; border-color: #2780a8; color: #aef0ff; font-weight: 600; }
+  button.primary:hover { background: #1a475e; }
+  button.active { background: #1d3c2e; border-color: var(--green); color: #b6ffd9; font-weight: 600; }
+  button.danger { background: #331319; border-color: #822634; color: #ff9aa4; font-weight: 600; }
+  button.danger.on { background: var(--red); border-color: #ff8c96; color: #fff; }
+  button.perf { font-weight: 700; letter-spacing: 0.3px; }
+  button.perf.held { background: #e8f7ff; color: #05080d; border-color: #fff; }
+
+  /* Stage canvas */
+  .stage-wrap {
+    position: relative; background: radial-gradient(circle at 50% 15%, #121826 0%, #07090e 75%);
+    border-bottom: 1px solid var(--border); overflow: hidden;
+  }
+  #stageCanvas { width: 100%; height: 100%; display: block; cursor: pointer; }
+  .stage-overlay-left {
+    position: absolute; top: 8px; left: 12px; display: flex; gap: 8px; align-items: center; pointer-events: none;
+  }
+  .stage-overlay-right {
+    position: absolute; top: 8px; right: 12px; display: flex; gap: 6px; align-items: center;
+  }
+  .warn-banner {
+    position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+    background: rgba(180, 28, 42, 0.94); border: 1px solid #ff7885; color: #fff;
+    padding: 4px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; display: none;
+  }
+
+  /* Main workspace */
+  .workspace {
+    display: grid; grid-template-columns: 1fr 370px; min-height: 0; overflow: hidden;
+  }
+  .main-pane { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .tabs {
+    display: flex; gap: 6px; padding: 8px 14px; background: #0b0e16; border-bottom: 1px solid var(--border);
+    align-items: center;
+  }
+  .tab-btn {
+    padding: 6px 13px; border-radius: 6px; font-weight: 600; font-size: 12.5px;
+    background: transparent; border: 1px solid transparent; color: var(--muted);
+  }
+  .tab-btn.active {
+    background: var(--panel2); border-color: #324466; color: var(--cyan);
+  }
+  .pane-scroll {
+    padding: 14px; overflow-y: auto; flex: 1;
+  }
+
+  /* Calibration wizard */
+  .step-strip {
+    display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 12px;
+  }
+  .step-pill {
+    padding: 7px 8px; border-radius: 7px; background: var(--panel); border: 1px solid var(--border);
+    text-align: left; cursor: pointer;
+  }
+  .step-pill .num { font-size: 10.5px; color: var(--muted); text-transform: uppercase; font-weight: 700; }
+  .step-pill .lbl { font-size: 12px; font-weight: 600; margin-top: 2px; color: var(--text); }
+  .step-pill.active { border-color: var(--cyan); background: #112233; }
+  .step-pill.active .num { color: var(--cyan); }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 9px;
+    padding: 12px 14px; margin-bottom: 11px;
+  }
+  .card h3 { margin: 0 0 6px 0; font-size: 13.5px; color: #fff; }
+  .card p { margin: 4px 0 8px 0; color: #b8c2d6; font-size: 12.5px; }
+  .muted { color: var(--muted); font-size: 11.5px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+  .patch-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+  .patch-table th, .patch-table td {
+    padding: 6px 7px; border-bottom: 1px solid #1b2232; text-align: left;
+  }
+  .patch-table th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; }
+  .led-code {
+    display: inline-block; background: #1b0709; color: #ff3b3b; border: 1px solid #59151b;
+    padding: 2px 7px; border-radius: 4px; font-family: ui-monospace, Menlo, monospace;
+    font-weight: 700; letter-spacing: 1px;
+  }
+
+  .checklist { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; margin-top: 8px; }
+  .tip-box {
+    background: var(--panel2); border: 1px solid #253047; border-radius: 7px; padding: 9px 10px; font-size: 12px;
+  }
+  .tip-box strong { color: #fff; display: block; margin-bottom: 3px; }
+
+  /* Shows grid */
+  .show-grid {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px;
+  }
+  .show-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; cursor: pointer; text-align: left;
+  }
+  .show-card:hover { border-color: #3a4c70; }
+  .show-card.active { border-color: var(--cyan); background: #112233; }
+  .show-card .stitle { font-weight: 700; font-size: 12.8px; color: #fff; margin-bottom: 3px; }
+  .show-card .sdesc { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+
+  /* Right sidebar: Audio + DMX Channel Inspector */
+  .side-pane {
+    background: #0a0d14; border-left: 1px solid var(--border);
+    display: flex; flex-direction: column; min-height: 0; overflow-y: auto; padding: 12px;
+  }
+  .side-section { margin-bottom: 13px; }
+  .side-title {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px;
+    color: var(--muted); margin-bottom: 7px; display: flex; justify-content: space-between; align-items: center;
+  }
+  .meter-row { display: grid; grid-template-columns: 54px 1fr 36px; align-items: center; gap: 7px; margin-bottom: 5px; font-size: 11.5px; }
+  .meter-track { height: 8px; background: #161c29; border-radius: 4px; overflow: hidden; }
+  .meter-fill { height: 100%; width: 0%; border-radius: 4px; transition: width 0.03s linear; }
+
+  #traceCanvas { width: 100%; height: 64px; background: #07090e; border: 1px solid var(--border); border-radius: 6px; display: block; }
+
+  .dmx-grid {
+    display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px;
+  }
+  .dmx-cell {
+    background: var(--panel); border: 1px solid #1c2436; border-radius: 5px;
+    padding: 4px 3px; text-align: center; font-family: ui-monospace, Menlo, monospace;
+  }
+  .dmx-cell .ch-num { font-size: 9.5px; color: var(--muted); }
+  .dmx-cell .ch-bar { height: 22px; background: #141926; border-radius: 3px; margin: 3px 2px; position: relative; overflow: hidden; }
+  .dmx-cell .ch-bar-fill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--cyan); }
+  .dmx-cell .ch-val { font-size: 10.5px; font-weight: 700; color: #dbe5f7; }
+  .dmx-cell .ch-fn { font-size: 9px; color: #7f8ca6; }
+
+  .fader-row {
+    display: grid; grid-template-columns: 115px 1fr 42px; gap: 8px; align-items: center; margin-bottom: 6px; font-size: 12px;
+  }
+  input[type="range"] { width: 100%; accent-color: var(--cyan); }
+
+  /* Footer */
+  .footer {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 6px 14px; background: #080b11; border-top: 1px solid var(--border);
+    font-size: 11.5px; color: var(--muted);
+  }
+  kbd {
+    background: #171e2e; border: 1px solid #2c3852; border-radius: 4px;
+    padding: 1px 5px; font: 11px ui-monospace, Menlo, monospace; color: #d6e1f5;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- TOP BAR: USB-DMX ADAPTER + LIVE AUDIO / DEMO BEAT + PERFORMANCE TRIGGERS -->
+  <div class="topbar">
+    <div class="brand">
+      <span class="brand-title">BETOPPER LPC018 ×4 · DMX512 Studio</span>
+      <span id="usbBadge" class="badge sim"><span class="dot"></span><span id="usbBadgeText">Pre-Flight Simulator (Watching USB)</span></span>
+    </div>
+
+    <div class="controls-inline">
+      <select id="portSelect" title="USB-to-DMX Serial Port">
+        <option value="auto">USB Port: Auto-Detect</option>
+      </select>
+      <select id="protoSelect" title="USB-to-DMX Adapter Protocol">
+        <option value="opendmx">Open DMX / FTDI / CH340 (250k 8N2 + Break)</option>
+        <option value="enttec-pro">ENTTEC DMX USB Pro (0x7E Buffered)</option>
+        <option value="opendmx-rts-high">Open DMX (Inverted RTS Direction)</option>
+        <option value="artnet">Art-Net UDP (127.0.0.1:6454)</option>
+        <option value="virtual">Virtual Simulator Only</option>
+      </select>
+      <button id="btnRescan" title="Rescan macOS /dev/cu.* USB ports">Rescan USB</button>
+    </div>
+
+    <div class="controls-inline">
+      <select id="audioDev" title="Live Audio Input (BlackHole 2ch / Pioneer FLX4)"></select>
+      <button id="btnAudioScan">Scan Audio</button>
+      <button id="btnDemo" class="primary">128 BPM Demo Beat</button>
+      <button id="btnBlinder" class="perf" title="Hold Space for full-rig warm blinder">BLINDER (Space)</button>
+      <button id="btnStrobe" class="perf" title="Hold S for CH5 hardware strobe">STROBE (S)</button>
+      <button id="btnBlackout" class="danger" title="Press B to toggle instant blackout">BLACKOUT (B)</button>
+    </div>
+  </div>
+
+  <!-- LIVE 4x BETOPPER LPC018 (54-LED) STAGE RIG + XLR DAISY-CHAIN DIAGRAM -->
+  <div class="stage-wrap">
+    <canvas id="stageCanvas"></canvas>
+    <div class="stage-overlay-left">
+      <span class="badge"><span id="chainSummaryText">XLR Chain: USB-DMX ➔ A001 ➔ A008 ➔ A015 ➔ A022 (7CH · 28 ch)</span></span>
+      <span class="muted">Click any PAR can (or hold <kbd>1</kbd>–<kbd>4</kbd>) to solo-flash</span>
+    </div>
+    <div class="stage-overlay-right">
+      <span class="muted">Room Cap</span>
+      <input id="ceilingSlider" type="range" min="5" max="100" value="85" style="width:88px">
+      <span id="ceilingVal" class="mono" style="font-size:11.5px;width:34px">85%</span>
+    </div>
+    <div id="warnBanner" class="warn-banner"></div>
+  </div>
+
+  <!-- WORKSPACE: LEFT (CALIBRATION WIZARD / LIVE SHOWS) + RIGHT (BEAT ENGINE & 28-CH DMX INSPECTOR) -->
+  <div class="workspace">
+    <div class="main-pane">
+      <div class="tabs">
+        <button id="tabCal" class="tab-btn active" onclick="setTab('cal')">1 · Daisy-Chain Calibration Run (6 Steps)</button>
+        <button id="tabShow" class="tab-btn" onclick="setTab('show')">2 · Visualizer Audio Shows &amp; 7CH Desk</button>
+        <span style="flex:1"></span>
+        <span id="saveStatus" class="muted"></span>
+        <button id="btnSaveRig" onclick="persistRig(true)">Save Calibration</button>
+      </div>
+
+      <!-- TAB 1: 6-STEP DAISY-CHAIN & HARDWARE CALIBRATION WIZARD -->
+      <div id="paneCal" class="pane-scroll">
+        <div class="step-strip" id="calStepStrip"></div>
+        <div id="calStepBody"></div>
+      </div>
+
+      <!-- TAB 2: LIVE AUDIO-REACTIVE SHOWS & 7CH MANUAL CONSOLE -->
+      <div id="paneShow" class="pane-scroll" style="display:none">
+        <div class="show-grid" id="showGrid"></div>
+        <div id="manualDeskCard" class="card" style="display:none">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <h3 style="margin:0">Raw 7-Channel BETOPPER LPC018 Fader Desk</h3>
+            <div class="controls-inline">
+              <span class="muted">Target:</span>
+              <select id="manualTarget">
+                <option value="0">All 4 Lights Linked</option>
+                <option value="1">Light #1 Only</option>
+                <option value="2">Light #2 Only</option>
+                <option value="3">Light #3 Only</option>
+                <option value="4">Light #4 Only</option>
+              </select>
+              <button onclick="resetManualDesk()">Reset Faders</button>
+            </div>
+          </div>
+          <div id="manualFaders"></div>
+        </div>
+
+        <div class="card">
+          <h3>Visualizer Merge Readiness</h3>
+          <p class="muted" style="margin:0">
+            This studio runs the exact same <span class="mono">BeatAnalyzer</span> AudioWorklet + <span class="mono">{ F, X }</span> breakdown/riser/drop/vocal feature pipeline as <strong>Pumpkin Visualizer</strong>, isolated inside <span class="mono">dmx-lpc018/</span>. Whenever you like how your calibrated rig responds, <span class="mono">lpc018-engine.js</span> + <span class="mono">dmx-transport.js</span> can drop directly into the main visualizer app.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT SIDEBAR: PUMPKIN VISUALIZER BEAT ENGINE + LIVE 28-CH DMX OUTPUT MATRIX -->
+    <div class="side-pane">
+      <div class="side-section">
+        <div class="side-title">
+          <span>Visualizer Beat &amp; Section Engine</span>
+          <span id="bpmReadout" class="mono" style="color:var(--cyan)">— BPM</span>
+        </div>
+        <canvas id="traceCanvas" width="340" height="64"></canvas>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 8px 0;font-size:11.5px">
+          <span id="sectionState" class="mono" style="color:var(--green)">IDLE · click Demo Beat or Scan Audio</span>
+          <label style="display:flex;align-items:center;gap:5px">
+            <span class="muted">Sens</span>
+            <input id="sensSlider" type="range" min="30" max="250" value="100" style="width:72px">
+            <span id="sensVal" class="mono">1.00</span>
+          </label>
+        </div>
+        <div class="meter-row"><span>BASS</span><div class="meter-track"><div id="mBass" class="meter-fill" style="background:#ff4d5a"></div></div><span id="vBass" class="mono">0.00</span></div>
+        <div class="meter-row"><span>MID</span><div class="meter-track"><div id="mMid" class="meter-fill" style="background:#ffc145"></div></div><span id="vMid" class="mono">0.00</span></div>
+        <div class="meter-row"><span>VOCAL</span><div class="meter-track"><div id="mVoc" class="meter-fill" style="background:#33e892"></div></div><span id="vVoc" class="mono">0.00</span></div>
+        <div class="meter-row"><span>HIGH</span><div class="meter-track"><div id="mHigh" class="meter-fill" style="background:#3cc8ff"></div></div><span id="vHigh" class="mono">0.00</span></div>
+        <div class="meter-row"><span>BUILD</span><div class="meter-track"><div id="mBuild" class="meter-fill" style="background:#d966ff"></div></div><span id="vBuild" class="mono">0.00</span></div>
+      </div>
+
+      <div class="side-section">
+        <div class="side-title">
+          <span>Live DMX512 Output Bytes</span>
+          <span id="txCounter" class="mono">40 Hz · 0 frames</span>
+        </div>
+        <div id="dmxInspector"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FOOTER SHORTCUTS -->
+  <div class="footer">
+    <div>
+      Shortcuts: <kbd>1</kbd>–<kbd>4</kbd> Solo-flash Light 1–4 · <kbd>Space</kbd> Hold Blinder · <kbd>S</kbd> Hold CH5 Strobe · <kbd>B</kbd> Blackout · <kbd>[</kbd> / <kbd>]</kbd> Prev/Next Step or Show
+    </div>
+    <div id="audioInfo">Audio: Not started</div>
+  </div>
+</div>
+
+<script src="lpc018-engine.js"></script>
+<script>
+/* =========================================================================
+   1. INITIALIZE BETOPPER LPC018 x4 ENGINE & PERSISTENT RIG PROFILE
+   ========================================================================= */
+const savedRig = (window.dmxBridge && window.dmxBridge.loadRigConfig()) || null;
+const ENGINE = window.LPC018Engine.createLpc018Engine(savedRig);
+ENGINE.runtime.activeTab = 'cal';
+
+const STATE = {
+  dmxStatus: {
+    ports: [], selectedPort: 'auto', activePort: null, protocol: 'opendmx',
+    connected: false, framesSent: 0, lastError: null, nativeReady: false,
+  },
+  probing: false,
+  probeTimer: null,
+  probeIdx: 0,
+};
+
+function persistRig(showToast = false) {
+  if (window.dmxBridge) window.dmxBridge.saveRigConfig(ENGINE.rig);
+  try { localStorage.setItem('lpc018-rig-backup', JSON.stringify(ENGINE.rig)); } catch {}
+  if (showToast) {
+    const el = document.getElementById('saveStatus');
+    el.textContent = 'Saved rig profile ✓';
+    el.style.color = '#2ee88a';
+    setTimeout(() => { el.textContent = ''; }, 2400);
+  }
+}
+
+/* =========================================================================
+   2. PUMPKIN VISUALIZER LIVE AUDIO, BEAT WORKLET & DROP/VOCAL ENGINE
+   ========================================================================= */
+const AUDIO = {
+  ctx: null, analyser: null, freq: null, time: null, fdb: null,
+  stream: null, demoTimer: null, sr: 48000, deviceId: null, input: null, beatNode: null,
+};
+const BEATP = { fc: 150, K: 1.5, peakFrac: 0.45, longFrac: 0.25, gateDb: -55, gap: 0.2, bpmMin: 65, bpmMax: 190, minConf: 1.55, pull: 0.35, switchFit: 3, switchNoFit: 7, offset: 0 };
+const BEAT = { trace: [], rms: 0, eDb: -100 };
+const CLK = { bpm: 0, T: 0, conf: 0, t0: null, idx: null, lastSync: -1e9, cand: 0, candN: 0, onsets: [], pending: [], strAvg: 0.7, relock: null };
+const F = { bass: 0, mid: 0, high: 0, level: 0, beat: false, beatStr: 0, beatCount: 0, lastBeat: -10, phase: 0, period: 0.5, locked: false, synced: false, sens: 1.0 };
+const X = {
+  rel: { bass: 1, mid: 1, treb: 1 }, relAtt: { bass: 1, mid: 1, treb: 1 },
+  md: { val: [1, 1, 1], att: [1, 1, 1], avg: [0, 0, 0], long: [0, 0, 0], frame: 0 },
+  levelLong: 0, relLevel: 0.45, bassShort: 0, trebShort: 0, bassRef: 0, lowFor: 0, silentFor: 0,
+  breakdown: false, bdStart: 0, bdTreb: 0, build: 0, drop: false, lastDrop: -100, dropCount: 0,
+  mag: null, prevMag: null, flat: 1, flux: 0, drone: 0,
+  vFast: -100, vSlow: -100, vMod: 0, vFlat: 1, vocal: 0, voiceEnv: 0,
+};
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const env = (cur, v, dt, atk, rel) => cur + (v - cur) * (1 - Math.exp(-dt / (v > cur ? atk : rel)));
+
+const WORKLET_SRC = `
+function biquad(fc, fs, highpass = false) {
+  const w = 2 * Math.PI * fc / fs, c = Math.cos(w), al = Math.sin(w) / (2 * 0.7071), a0 = 1 + al;
+  const b0 = (1 + (highpass ? c : -c)) / 2 / a0;
+  return { b0, b1: (highpass ? -2 : 2) * b0, b2: b0, a1: -2 * c / a0, a2: (1 - al) / a0, z1: 0, z2: 0 };
+}
+function run(f, x) { const y = f.b0 * x + f.z1; f.z1 = f.b1 * x - f.a1 * y + f.z2; f.z2 = f.b2 * x - f.a2 * y; return y; }
+function channelFilters(fc) {
+  return {
+    sub: biquad(40, sampleRate),
+    bodyLow1: biquad(Math.min(40, fc * 0.5), sampleRate, true),
+    bodyLow2: biquad(Math.min(40, fc * 0.5), sampleRate, true),
+    bodyHigh1: biquad(fc, sampleRate), bodyHigh2: biquad(fc, sampleRate),
+    attackLow: biquad(1200, sampleRate, true), attackHigh: biquad(5000, sampleRate)
+  };
+}
+function fluxState() { return { older: 0, last: 0 }; }
+function flux(state, rms, gain, floor = 0) {
+  const baseline = Math.max(floor, Math.min(state.last, state.older));
+  const rise = Math.max(0, rms - baseline);
+  state.older = state.last; state.last = rms;
+  return Math.log1p(gain * rise / (1 + gain * baseline));
+}
+function median(sorted) {
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) * 0.5;
+}
+class BeatAnalyzer extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.hop = Math.round(sampleRate / 100); this.fps = sampleRate / this.hop;
+    this.p = { fc: 150, K: 1.5, peakFrac: 0.45, longFrac: 0.25, gateDb: -55, gap: 0.2, bpmMin: 65, bpmMax: 190 };
+    this.filters = [channelFilters(this.p.fc), channelFilters(this.p.fc)];
+    this.energy = { sub: 0, body: 0, attack: 0, full: 0 };
+    this.subLevel = 0; this.bodyLevel = 0; this.body = fluxState(); this.attack = fluxState(); this.full = fluxState();
+    this.n = 0; this.samples = 0;
+    this.hist = new Float32Array(Math.round(1.5 * this.fps)); this.hi = 0;
+    this.sorted = new Float32Array(this.hist.length);
+    this.center = 0; this.spread = 0; this.untilStats = 0;
+    this.pkEnv = 1e-6; this.longPeak = 1e-6; this.lastOnset = -Infinity; this.sens = 1;
+    this.previousScore = 0; this.candidate = null;
+    this.subDecay = Math.exp(-1 / (0.06 * this.fps));
+    this.bodyDecay = Math.exp(-1 / (0.15 * this.fps));
+    this.fastDecay = Math.exp(-1 / (0.45 * this.fps));
+    this.slowDecay = Math.exp(-1 / (10 * this.fps));
+    this.tempoDecay = Math.exp(-1 / (8 * this.fps));
+    this.odfLen = Math.round(6 * this.fps); this.odf = new Float32Array(this.odfLen); this.oi = 0; this.filled = 0;
+    this.nLo = 1e-6; this.nAll = 1e-6; this.sinceTempo = 0; this.batch = [];
+    this.port.onmessage = e => {
+      if (e.data.sens) this.sens = e.data.sens;
+      if (e.data.params) Object.assign(this.p, e.data.params);
+    };
+  }
+  accumulate(f, x) {
+    const sub = run(f.sub, x);
+    const bodyLow = run(f.bodyLow2, run(f.bodyLow1, x));
+    const body = run(f.bodyHigh2, run(f.bodyHigh1, bodyLow));
+    const attack = run(f.attackHigh, run(f.attackLow, x));
+    this.energy.sub += sub * sub; this.energy.body += body * body;
+    this.energy.attack += attack * attack; this.energy.full += x * x;
+    this.samples++;
+  }
+  process(inputs) {
+    const inp = inputs[0];
+    if (inp && inp.length) {
+      const L = inp[0], R = inp[1];
+      for (let i = 0; i < L.length; i++) {
+        this.accumulate(this.filters[0], L[i]);
+        if (R) this.accumulate(this.filters[1], R[i]);
+        if (++this.n >= this.hop) this.frame(currentTime + i / sampleRate);
+      }
+    }
+    return true;
+  }
+  frame(t) {
+    const e = this.energy;
+    const aSub = Math.sqrt(e.sub / this.samples), aBody = Math.sqrt(e.body / this.samples);
+    const aAttack = Math.sqrt(e.attack / this.samples), aAll = Math.sqrt(e.full / this.samples);
+    e.sub = e.body = e.attack = e.full = 0; this.n = this.samples = 0;
+    this.subLevel = Math.max(aSub, this.subLevel * this.subDecay);
+    const bodyFloor = Math.min(1.12 * this.bodyLevel, 1.25 * Math.min(this.body.last, this.body.older));
+    const fBody = flux(this.body, aBody, 40, bodyFloor);
+    this.bodyLevel = Math.max(aBody, this.bodyLevel * this.bodyDecay);
+    const fAttack = flux(this.attack, aAttack, 40);
+    const fAll = flux(this.full, aAll, 25);
+    const bodyShare = aBody / (this.subLevel + 1e-6);
+    const bodyWeight = Math.max(0, Math.min(1, (bodyShare - 0.35) / 0.35));
+    const score = fBody * bodyWeight * (1 + 0.25 * fAttack / (fBody + fAttack + 1e-6));
+    if (this.untilStats-- <= 0) {
+      this.untilStats = 4;
+      this.sorted.set(this.hist); this.sorted.sort();
+      this.center = median(this.sorted);
+      for (let i = 0; i < this.hist.length; i++) this.sorted[i] = Math.abs(this.hist[i] - this.center);
+      this.sorted.sort(); this.spread = 1.4826 * median(this.sorted);
+    }
+    this.hist[this.hi] = score; this.hi = (this.hi + 1) % this.hist.length;
+    const peak = this.pkEnv = Math.max(score, this.pkEnv * this.fastDecay, 1e-6);
+    this.longPeak = Math.max(peak, this.longPeak * this.slowDecay);
+    const P = this.p, s = this.sens;
+    const peakFloor = Math.max(P.peakFrac * peak, Math.min(P.longFrac * this.longPeak, 0.75 * peak));
+    const thr = Math.max(this.center + P.K / s * this.spread, peakFloor / s);
+    const previous = this.candidate;
+    const onset = previous && previous.score >= score && previous.body > 0.4 * this.subLevel && previous.t - this.lastOnset > P.gap;
+    if (onset) {
+      this.lastOnset = previous.t;
+      this.port.postMessage({ type: 'onset', t: Math.max(0, previous.t - 1.5 / this.fps), str: previous.str });
+    }
+    this.candidate = score > this.previousScore && score > thr && aBody > Math.pow(10, P.gateDb / 20)
+      ? { t, score, body: aBody, str: Math.min(1, score / peak) } : null;
+    this.previousScore = score;
+    this.nLo = Math.max(score, this.nLo * this.tempoDecay, 1e-6);
+    this.nAll = Math.max(fAll, this.nAll * this.tempoDecay, 1e-6);
+    this.odf[this.oi] = score / this.nLo + 0.5 * fAll / this.nAll; this.oi = (this.oi + 1) % this.odfLen;
+    if (this.filled < this.odfLen) this.filled++;
+    if (++this.sinceTempo >= this.fps / 2 && this.filled >= 3 * this.fps) { this.sinceTempo = 0; this.tempo(t); }
+    this.batch.push(score / peak, thr / peak, onset ? 1 : 0, 20 * Math.log10(aBody + 1e-9));
+    if (this.batch.length >= 8) { this.port.postMessage({ type: 'trace', d: this.batch, rms: aAll }); this.batch = []; }
+  }
+  tempo(t) {
+    const N = this.filled, L = this.odfLen, o = new Float32Array(N), st = (this.oi - N + L) % L;
+    let mean = 0; for (let i = 0; i < N; i++) { o[i] = this.odf[(st + i) % L]; mean += o[i]; } mean /= N;
+    for (let i = 0; i < N; i++) o[i] -= mean;
+    const ac = l => { if (l >= N) return 0; let s = 0; for (let i = 0; i + l < N; i++) s += o[i] * o[i + l]; return s / (N - l); };
+    const lo = Math.floor(60 * this.fps / this.p.bpmMax), hi = Math.ceil(60 * this.fps / this.p.bpmMin), sc = {};
+    let best = -1e9, bl = 0, pos = 0, cnt = 0;
+    for (let l = lo; l <= hi; l++) {
+      const bpm = 60 * this.fps / l, w = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 120) / 0.7, 2));
+      const v = (ac(l) + 0.5 * ac(2 * l) + 0.33 * ac(3 * l)) * w;
+      sc[l] = v; pos += Math.max(0, v); cnt++;
+      if (v > best) { best = v; bl = l; }
+    }
+    if (best <= 0) return;
+    const a = sc[bl - 1] ?? best, c = sc[bl + 1] ?? best, den = a - 2 * best + c;
+    const lag = bl + (den < 0 ? 0.5 * (a - c) / den : 0);
+    this.port.postMessage({ type: 'tempo', t, bpm: 60 * this.fps / lag, conf: best / (pos / cnt + 1e-9) });
+  }
+}
+registerProcessor('beat-analyzer', BeatAnalyzer);
+`;
+let workletURL = null;
+
+function resetClock() {
+  Object.assign(CLK, { bpm: 0, T: 0, conf: 0, t0: null, idx: null, lastSync: -1e9, cand: 0, candN: 0, onsets: [], pending: [], strAvg: 0.7, relock: null });
+}
+function setTempo(bpm) {
+  const T = 60 / bpm;
+  if (CLK.t0 !== null && AUDIO.ctx) {
+    const now = AUDIO.ctx.currentTime;
+    const pos = (now - CLK.t0) / CLK.T;
+    CLK.t0 = now - pos * T;
+  }
+  CLK.bpm = bpm; CLK.T = T;
+}
+function kicksFit(bpm) {
+  const ts = CLK.onsets, gaps = [];
+  for (let i = 1; i < ts.length; i++) { const g = ts[i] - ts[i - 1]; if (g > 0.25 && g < 1.5) gaps.push(g); }
+  if (gaps.length < 3) return null;
+  gaps.sort((a, b) => a - b);
+  const r = gaps[gaps.length >> 1] / (60 / bpm);
+  return [1, 2, 0.5].some(k => Math.abs(r / k - 1) < 0.05);
+}
+function clockTempo(bpm, conf) {
+  CLK.conf = conf;
+  if (conf < BEATP.minConf) return;
+  if (!CLK.bpm) { if (kicksFit(bpm) !== false) setTempo(bpm); return; }
+  const r = bpm / CLK.bpm;
+  if (Math.abs(r - 1) < 0.03) { setTempo(CLK.bpm + (bpm - CLK.bpm) * 0.15); CLK.candN = 0; return; }
+  if ([2, 0.5, 1.5, 2 / 3].some(k => Math.abs(r / k - 1) < 0.03)) return;
+  const fit = kicksFit(bpm);
+  if (fit === false) return;
+  const need = fit ? BEATP.switchFit : BEATP.switchNoFit;
+  if (CLK.cand && Math.abs(bpm / CLK.cand - 1) < 0.03) {
+    if (++CLK.candN >= need) { setTempo(bpm); CLK.cand = 0; CLK.candN = 0; }
+  } else { CLK.cand = bpm; CLK.candN = 1; }
+}
+function clockOnset(t, str) {
+  CLK.pending.push(str);
+  CLK.onsets.push(t); while (CLK.onsets.length && t - CLK.onsets[0] > 4) CLK.onsets.shift();
+  CLK.strAvg += (str - CLK.strAvg) * 0.2;
+  if (!CLK.T) return;
+  if (CLK.t0 === null) { CLK.t0 = t; CLK.lastSync = t; return; }
+  const T = CLK.T, k = Math.round((t - CLK.t0) / T), err = t - (CLK.t0 + k * T);
+  const synced = t - CLK.lastSync < 4 * T;
+  if (Math.abs(err) < 0.22 * T) {
+    CLK.t0 += err * (synced ? BEATP.pull : Math.min(1, BEATP.pull * 2.3));
+    CLK.lastSync = t; CLK.relock = null;
+  }
+}
+function onAnalyzerMessage(m) {
+  if (m.type === 'onset') clockOnset(m.t, m.str);
+  else if (m.type === 'tempo') clockTempo(m.bpm, m.conf);
+  else if (m.type === 'trace') {
+    BEAT.rms = m.rms;
+    for (let i = 0; i < m.d.length; i += 4) { BEAT.trace.push([m.d[i], m.d[i + 1], m.d[i + 2] > 0, false]); BEAT.eDb = m.d[i + 3]; }
+    if (BEAT.trace.length > 220) BEAT.trace.splice(0, BEAT.trace.length - 220);
+  }
+}
+
+function stopAudio() {
+  if (AUDIO.demoTimer) { clearInterval(AUDIO.demoTimer); AUDIO.demoTimer = null; }
+  if (AUDIO.stream) { AUDIO.stream.getTracks().forEach(t => t.stop()); AUDIO.stream = null; }
+  if (AUDIO.ctx) { try { AUDIO.ctx.close(); } catch {} AUDIO.ctx = null; }
+  AUDIO.analyser = null;
+  document.getElementById('btnDemo').classList.remove('active');
+}
+
+async function makeContext() {
+  stopAudio();
+  const ctx = new AudioContext({ latencyHint: 'interactive' });
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 1024;
+  analyser.smoothingTimeConstant = 0;
+  const mute = ctx.createGain(); mute.gain.value = 0;
+  analyser.connect(mute).connect(ctx.destination);
+  const input = ctx.createGain();
+  input.connect(analyser);
+  if (!workletURL) workletURL = URL.createObjectURL(new Blob([WORKLET_SRC], { type: 'application/javascript' }));
+  await ctx.audioWorklet.addModule(workletURL);
+  const beatNode = new AudioWorkletNode(ctx, 'beat-analyzer', { numberOfOutputs: 1, outputChannelCount: [1] });
+  beatNode.port.onmessage = e => onAnalyzerMessage(e.data);
+  beatNode.port.postMessage({ sens: F.sens });
+  input.connect(beatNode); beatNode.connect(mute);
+  resetClock();
+  Object.assign(AUDIO, { ctx, analyser, input, beatNode, sr: ctx.sampleRate, freq: new Uint8Array(analyser.frequencyBinCount), time: new Float32Array(analyser.fftSize), fdb: new Float32Array(analyser.frequencyBinCount) });
+  return ctx;
+}
+
+async function scanAudioDevices(autoOpen = false) {
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+    s.getTracks().forEach(t => t.stop());
+  } catch (e) {
+    document.getElementById('audioInfo').textContent = 'Mic permission denied: ' + e.message;
+    return;
+  }
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+  const sel = document.getElementById('audioDev');
+  sel.innerHTML = '';
+  let pick = '';
+  for (const d of devs) {
+    const o = document.createElement('option');
+    o.value = d.deviceId; o.textContent = d.label || d.deviceId;
+    sel.appendChild(o);
+    if (!pick && /blackhole/i.test(d.label)) pick = d.deviceId;
+  }
+  if (pick) sel.value = pick;
+  if (autoOpen && sel.value) startLiveAudio(sel.value);
+}
+
+async function startLiveAudio(deviceId) {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { deviceId: deviceId ? { exact: deviceId } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2, latency: 0 },
+    });
+    const ctx = await makeContext();
+    AUDIO.stream = stream;
+    ctx.createMediaStreamSource(stream).connect(AUDIO.input);
+    await ctx.resume();
+    const label = stream.getAudioTracks()[0].label || 'Live Input';
+    document.getElementById('audioInfo').textContent = `Live Audio: ${label} (${ctx.sampleRate} Hz)`;
+  } catch (e) {
+    document.getElementById('audioInfo').textContent = 'Audio open failed: ' + e.message;
+  }
+}
+
+// Built-in 12-bar 128 BPM Demo Track (Intro -> Breakdown + Riser -> DROP)
+async function startDemo(bpm = 128) {
+  const ctx = await makeContext();
+  await ctx.resume();
+  const out = AUDIO.input;
+  const step = 60 / bpm / 2, bar = step * 8;
+  const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  const nd = noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  let next = ctx.currentTime + 0.06, n = 0;
+  const notes = [55, 55, 65.4, 55, 73.4, 55, 49, 61.7];
+
+  function kick(t) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.setValueAtTime(145, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.11);
+    g.gain.setValueAtTime(0.95, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+    o.connect(g).connect(out); o.start(t); o.stop(t + 0.25);
+  }
+  function hat(t, open) {
+    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = noise; f.type = 'highpass'; f.frequency.value = 6500;
+    const dur = open ? 0.14 : 0.045;
+    g.gain.setValueAtTime(open ? 0.28 : 0.18, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    s.connect(f).connect(g).connect(out); s.start(t); s.stop(t + dur + 0.01);
+  }
+  function bass(t, hz) {
+    const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(hz, t);
+    f.type = 'lowpass'; f.frequency.setValueAtTime(340, t);
+    g.gain.setValueAtTime(0.42, t); g.gain.exponentialRampToValueAtTime(0.01, t + step * 0.92);
+    o.connect(f).connect(g).connect(out); o.start(t); o.stop(t + step);
+  }
+  function lead(t, hz) {
+    const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    o.type = 'triangle'; o.frequency.setValueAtTime(hz * 4, t);
+    f.type = 'bandpass'; f.frequency.setValueAtTime(1450, t); f.Q.value = 3.0;
+    g.gain.setValueAtTime(0.32, t); g.gain.exponentialRampToValueAtTime(0.008, t + step * 0.85);
+    o.connect(f).connect(g).connect(out); o.start(t); o.stop(t + step);
+  }
+  function riser(t, prog) {
+    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = noise; f.type = 'bandpass'; f.frequency.setValueAtTime(500 + prog * 6800, t); f.Q.value = 2.5;
+    g.gain.setValueAtTime(0.06 + prog * 0.36, t); g.gain.exponentialRampToValueAtTime(0.02, t + step);
+    s.connect(f).connect(g).connect(out); s.start(t); s.stop(t + step);
+  }
+
+  function sched() {
+    if (!AUDIO.ctx) return;
+    while (next < ctx.currentTime + 0.25) {
+      const bIdx = Math.floor(n / 8) % 12;
+      const inBar = n % 8;
+      const sec = bIdx < 4 ? 'intro' : (bIdx < 8 ? 'breakdown' : 'drop');
+      if (sec !== 'breakdown') {
+        if (inBar % 2 === 0) kick(next);
+        hat(next, inBar % 2 === 1);
+        bass(next, notes[inBar]);
+        if (sec === 'drop' || inBar % 3 === 0) lead(next, notes[(inBar + 2) % 8]);
+      } else {
+        const prog = ((bIdx - 4) * 8 + inBar) / 32;
+        riser(next, prog);
+        if (prog > 0.5 && (inBar % 2 === 0 || prog > 0.78)) hat(next, false);
+      }
+      next += step; n++;
+    }
+  }
+  sched();
+  AUDIO.demoTimer = setInterval(sched, 60);
+  document.getElementById('btnDemo').classList.add('active');
+  document.getElementById('audioInfo').textContent = `Audio: Built-in ${bpm} BPM Demo Loop (Intro → Breakdown/Riser → Drop)`;
+}
+
+function bandAvg(lo, hi) {
+  const N = AUDIO.freq.length, nyq = AUDIO.sr / 2;
+  const a = Math.max(1, Math.floor(lo / nyq * N)), b = Math.min(N - 1, Math.ceil(hi / nyq * N));
+  let s = 0; for (let i = a; i <= b; i++) s += AUDIO.freq[i];
+  return s / ((b - a + 1) * 255);
+}
+
+function analyseAudio(dt, now) {
+  F.beat = false;
+  if (!AUDIO.analyser) {
+    F.bass = env(F.bass, 0, dt, 0.05, 0.3); F.mid = env(F.mid, 0, dt, 0.05, 0.3);
+    F.high = env(F.high, 0, dt, 0.05, 0.3); F.level = env(F.level, 0, dt, 0.05, 0.3);
+    return;
+  }
+  AUDIO.analyser.getByteFrequencyData(AUDIO.freq);
+  AUDIO.analyser.getFloatTimeDomainData(AUDIO.time);
+  let rms = 0; for (let i = 0; i < AUDIO.time.length; i++) rms += AUDIO.time[i] * AUDIO.time[i];
+  rms = Math.sqrt(rms / AUDIO.time.length);
+
+  const k = F.sens;
+  F.bass  = env(F.bass,  Math.min(1, Math.pow(bandAvg(30, 160), 1.6) * 1.6 * k), dt, 0.008, 0.12);
+  F.mid   = env(F.mid,   Math.min(1, bandAvg(300, 2500) * 1.8 * k), dt, 0.015, 0.18);
+  F.high  = env(F.high,  Math.min(1, bandAvg(4000, 14000) * 3.0 * k), dt, 0.005, 0.08);
+  F.level = env(F.level, Math.min(1, rms * 3.5 * k), dt, 0.01, 0.25);
+
+  const aTime = AUDIO.ctx.currentTime;
+  const present = Math.max(F.level, BEAT.rms * 3.5 * F.sens) > 0.015;
+  if (CLK.T && CLK.t0 !== null) {
+    const pos = (aTime - CLK.t0) / CLK.T, idx = Math.floor(pos);
+    F.phase = pos - idx; F.period = CLK.T; F.locked = true;
+    F.synced = aTime - CLK.lastSync < 4 * CLK.T;
+    if (CLK.idx !== null && idx > CLK.idx && present) {
+      F.beat = true; F.beatCount++;
+      F.beatStr = Math.min(1, CLK.strAvg * (F.synced ? 1 : 0.6));
+    }
+    CLK.idx = CLK.idx === null ? idx : Math.max(CLK.idx, idx);
+    F.lastBeat = now - F.phase * CLK.T;
+  } else {
+    F.locked = F.synced = false; F.period = 0.5;
+    if (CLK.pending.length && present) {
+      F.beat = true; F.beatCount++; F.beatStr = Math.max(...CLK.pending); F.lastBeat = now;
+    }
+  }
+  CLK.pending.length = 0;
+  if (F.beat && BEAT.trace.length) BEAT.trace[BEAT.trace.length - 1][3] = true;
+
+  // Extended breakdown / build / drop / vocal analysis
+  const fdb = AUDIO.fdb; AUDIO.analyser.getFloatFrequencyData(fdb);
+  const N = fdb.length, hz = AUDIO.sr / 2 / N;
+  if (!X.mag || X.mag.length !== N) X.mag = new Float32Array(N);
+  for (let i = 0; i < N; i++) X.mag[i] = Math.pow(10, fdb[i] / 20);
+  const bin = f => Math.max(1, Math.min(N - 1, Math.round(f / hz)));
+  const sum = (lo, hi) => { let s = 0; for (let i = bin(lo); i <= bin(hi); i++) s += X.mag[i]; return s; };
+  const eb = sum(30, 160), et = sum(4000, 14000), ev = sum(700, 3600);
+
+  X.drop = false;
+  X.bassShort = env(X.bassShort, eb, dt, 0.05, 0.3);
+  X.trebShort = env(X.trebShort, et, dt, 0.1, 0.4);
+  const lvlRef = Math.max(F.level, 0.03);
+  X.levelLong = X.levelLong > 0 ? env(X.levelLong, lvlRef, dt, 10, 10) : lvlRef;
+  X.relLevel = clamp01(0.45 * (F.level / (X.levelLong + 1e-6)));
+
+  if (!X.breakdown) {
+    X.bassRef = X.bassRef <= 0 ? X.bassShort : env(X.bassRef, X.bassShort, dt, 3.2, 3.2);
+    X.lowFor = X.bassShort < 0.34 * X.bassRef ? X.lowFor + dt : 0;
+    if (X.lowFor > 1.8) { X.breakdown = true; X.bdStart = now - X.lowFor; X.bdTreb = Math.max(1e-5, X.trebShort); }
+  } else {
+    X.build = clamp01(Math.log2((X.trebShort + 1e-9) / (X.bdTreb + 1e-9)) / 1.8);
+    if (X.bassShort > 0.62 * X.bassRef) {
+      X.breakdown = false; X.lowFor = 0; X.build = 0;
+      X.drop = true; X.lastDrop = now; X.dropCount++;
+    }
+  }
+  X.voiceEnv = env(X.voiceEnv, clamp01(ev * 0.045 * F.sens), dt, 0.015, 0.12);
+}
+
+/* =========================================================================
+   3. UI TABS, 6-STEP CALIBRATION WIZARD & SHOW CONTROLS
+   ========================================================================= */
+const CAL_STEPS = [
+  { num: 'Step 1', title: 'XLR Chain & Menu' },
+  { num: 'Step 2', title: 'USB-DMX Probe' },
+  { num: 'Step 3', title: '1→4 Roll-Call' },
+  { num: 'Step 4', title: 'RGB & Trim' },
+  { num: 'Step 5', title: 'CH5 Strobe Guard' },
+  { num: 'Step 6', title: '40Hz Soak Test' },
+];
+
+function setTab(tab) {
+  ENGINE.runtime.activeTab = tab;
+  document.getElementById('tabCal').classList.toggle('active', tab === 'cal');
+  document.getElementById('tabShow').classList.toggle('active', tab === 'show');
+  document.getElementById('paneCal').style.display = tab === 'cal' ? 'block' : 'none';
+  document.getElementById('paneShow').style.display = tab === 'show' ? 'block' : 'none';
+  if (tab === 'cal') renderCalStep();
+  else renderShowGrid();
+}
+
+function setCalStep(step) {
+  stopProtocolProbe();
+  ENGINE.runtime.cal.step = Math.max(1, Math.min(6, step));
+  renderCalStepStrip();
+  renderCalStep();
+}
+
+function renderCalStepStrip() {
+  const wrap = document.getElementById('calStepStrip');
+  wrap.innerHTML = '';
+  CAL_STEPS.forEach((s, idx) => {
+    const stepNo = idx + 1;
+    const btn = document.createElement('button');
+    btn.className = 'step-pill' + (ENGINE.runtime.cal.step === stepNo ? ' active' : '');
+    btn.innerHTML = `<div class="num">${s.num}</div><div class="lbl">${s.title}</div>`;
+    btn.onclick = () => setCalStep(stepNo);
+    wrap.appendChild(btn);
+  });
+}
+
+function renderCalStep() {
+  renderCalStepStrip();
+  const body = document.getElementById('calStepBody');
+  const step = ENGINE.runtime.cal.step;
+  const rig = ENGINE.rig;
+  const chModeLabel = rig.chMode === 3 ? '3CH' : '7CH';
+
+  if (step === 1) {
+    const presetOpts = Object.entries(ENGINE.PATCH_PRESETS)
+      .map(([k, v]) => `<option value="${k}" ${rig.patchPreset === k ? 'selected' : ''}>${v.label}</option>`)
+      .join('');
+    const rows = rig.fixtures.map((f, idx) => {
+      const endCh = f.address + (rig.chMode === 3 ? 2 : 6);
+      return `<tr>
+        <td><strong>Light #${f.id}</strong></td>
+        <td>
+          <select onchange="updateFixtureSlot(${idx}, this.value)">
+            <option value="0" ${f.stageSlot===0?'selected':''}>Far Left (Slot 1)</option>
+            <option value="1" ${f.stageSlot===1?'selected':''}>Center Left (Slot 2)</option>
+            <option value="2" ${f.stageSlot===2?'selected':''}>Center Right (Slot 3)</option>
+            <option value="3" ${f.stageSlot===3?'selected':''}>Far Right (Slot 4)</option>
+          </select>
+        </td>
+        <td><span class="led-code">${chModeLabel}</span> + <span class="led-code">${ENGINE.formatMenuAddr(f.address)}</span></td>
+        <td><input type="number" min="1" max="506" value="${f.address}" style="width:72px" onchange="updateFixtureAddr(${idx}, this.value)"> <span class="muted">(CH ${f.address}–${endCh})</span></td>
+        <td><button onclick="soloPulseFixture(${idx})">Flash #${f.id}</button></td>
+      </tr>`;
+    }).join('');
+
+    body.innerHTML = `
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <h3>Step 1 · Daisy-Chain Wiring &amp; Rear 4-Button Menu Patch</h3>
+          <div class="controls-inline">
+            <span class="muted">Patch Preset:</span>
+            <select onchange="selectPatchPreset(this.value)">${presetOpts}</select>
+          </div>
+        </div>
+        <p>Wire a single 3-pin DMX XLR chain: <strong>Mac USB ➔ USB-to-DMX Adapter ➔ [DMX IN] Light #1 [DMX OUT] ➔ [DMX IN] Light #2 [DMX OUT] ➔ [DMX IN] Light #3 [DMX OUT] ➔ [DMX IN] Light #4</strong>.</p>
+        <table class="patch-table">
+          <thead><tr><th>Fixture</th><th>Stage Position</th><th>Rear LED Display Target</th><th>DMX Start Address</th><th>Test</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <div class="checklist">
+          <div class="tip-box">
+            <strong>1. Always press ENTER on each light</strong>
+            On the BETOPPER LPC018 rear panel (<span class="mono">MENU / UP / DOWN / ENTER</span>): press <span class="mono">MENU</span> until <span class="mono">7CH</span> appears → press <span class="mono">ENTER</span>. Then press <span class="mono">MENU</span> until <span class="mono">A001</span> appears → set each light's address above → press <span class="mono">ENTER</span> so it saves.
+          </div>
+          <div class="tip-box">
+            <strong>2. No Master/Sound unit on the XLR bus</strong>
+            When <span class="mono">A00x</span> is active on all 4 lights, none of them act as a Master transmitter. If even one unit is left in <span class="mono">SOUD / SUND / AU01</span> standalone mode while wired via DMX, it will broadcast conflicting frames onto the XLR line and make the whole chain flicker.
+          </div>
+          <div class="tip-box">
+            <strong>3. Put away the IR remote once chained</strong>
+            Per the LPC018 manual, the included IR remote is for standalone mode only—pressing IR buttons while DMX cables are daisy-chained switches units out of <span class="mono">A00x</span> DMX mode.
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;margin-top:10px">
+          <button class="primary" onclick="setCalStep(2)">Next: USB-to-DMX Adapter Probe →</button>
+        </div>
+      </div>`;
+  } else if (step === 2) {
+    const st = STATE.dmxStatus;
+    const portList = st.ports && st.ports.length
+      ? st.ports.map(p => `<li><span class="mono" style="color:var(--green)">${p.path}</span> — ${p.label}</li>`).join('')
+      : `<li class="muted">No USB serial adapter plugged in yet (currently running in Pre-Flight Simulator mode — plug in your USB-to-DMX adapter anytime and it will auto-appear here).</li>`;
+
+    body.innerHTML = `
+      <div class="card">
+        <h3>Step 2 · USB-to-DMX Adapter Detection &amp; Protocol Handshake</h3>
+        <p>Right now all 4 fixtures are being pulsed in an <strong>Emerald Green Heartbeat</strong>. As soon as your USB-to-DMX cable is plugged into your Mac and Light #1's <span class="mono">DMX IN</span>, verify which protocol makes all 4 physical lights pulse green:</p>
+        <ul style="margin:6px 0 10px 18px;font-size:12.5px">${portList}</ul>
+        <div class="controls-inline" style="margin-bottom:10px">
+          <button class="primary" onclick="toggleProtocolProbe()">${STATE.probing ? '⏹ Stop Auto-Probing Protocols' : '▶ Auto-Cycle Adapter Protocols (2.2s each)'}</button>
+          <button onclick="setProtocol('opendmx')" class="${st.protocol==='opendmx'?'active':''}">Open DMX / FTDI / CH340 (250k Break)</button>
+          <button onclick="setProtocol('enttec-pro')" class="${st.protocol==='enttec-pro'?'active':''}">ENTTEC DMX USB Pro (0x7E)</button>
+          <button onclick="setProtocol('opendmx-rts-high')" class="${st.protocol==='opendmx-rts-high'?'active':''}">Open DMX (Inverted RTS)</button>
+        </div>
+        <div class="tip-box">
+          <strong>Which protocol does my USB-to-DMX adapter use?</strong>
+          • Standard USB-to-3-pin-XLR cables (FTDI FT232R, Betopper/Lixada USB-DMX, ENTTEC Open DMX, CH340): <strong>Open DMX (250k 8N2 + Break)</strong>.<br>
+          • Boxed smart controllers with onboard microprocessor (ENTTEC DMX USB Pro, DMXKing ultraDMX): <strong>ENTTEC DMX USB Pro (0x7E)</strong>.
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:10px">
+          <button onclick="setCalStep(1)">← Back</button>
+          <button class="primary" onclick="setCalStep(3)">Next: 1→2→3→4 Daisy-Chain Roll-Call →</button>
+        </div>
+      </div>`;
+  } else if (step === 3) {
+    const c = ENGINE.runtime.cal;
+    body.innerHTML = `
+      <div class="card">
+        <h3>Step 3 · Individual Daisy-Chain Roll-Call (1 → 2 → 3 → 4 Isolation)</h3>
+        <p>Each fixture lights up <strong>one at a time</strong> in its own signature color while the other three are sent <span class="mono">000</span>. Confirm the physical lights fire in order from #1 to #4:</p>
+        <div class="controls-inline" style="margin:10px 0">
+          <button class="${c.autoCycle ? 'active' : ''}" onclick="ENGINE.runtime.cal.autoCycle=!ENGINE.runtime.cal.autoCycle;renderCalStep()">
+            ${c.autoCycle ? '⏸ Auto-Stepping (1.6s)' : '▶ Resume Auto-Step'}
+          </button>
+          <button class="${!c.autoCycle && c.rollIdx===0 ? 'primary' : ''}" onclick="lockRollCall(0)">Solo #1 (${ENGINE.formatMenuAddr(rig.fixtures[0].address)} · Cyan)</button>
+          <button class="${!c.autoCycle && c.rollIdx===1 ? 'primary' : ''}" onclick="lockRollCall(1)">Solo #2 (${ENGINE.formatMenuAddr(rig.fixtures[1].address)} · Magenta)</button>
+          <button class="${!c.autoCycle && c.rollIdx===2 ? 'primary' : ''}" onclick="lockRollCall(2)">Solo #3 (${ENGINE.formatMenuAddr(rig.fixtures[2].address)} · Gold)</button>
+          <button class="${!c.autoCycle && c.rollIdx===3 ? 'primary' : ''}" onclick="lockRollCall(3)">Solo #4 (${ENGINE.formatMenuAddr(rig.fixtures[3].address)} · Green)</button>
+        </div>
+        <div class="checklist">
+          <div class="tip-box">
+            <strong>Two lights turn on together?</strong>
+            Both fixtures have the same <span class="mono">A00x</span> address on their rear display (or <span class="mono">ENTER</span> wasn't pressed after changing the address).
+          </div>
+          <div class="tip-box">
+            <strong>A light glows pure Red when it should be Cyan/Gold?</strong>
+            That unit is set to <span class="mono">3CH</span> instead of <span class="mono">7CH</span> (so it reads <span class="mono">CH1 Master Dimmer = 255</span> as Red!). Switch its menu #2 to <span class="mono">7CH</span> + <span class="mono">ENTER</span>.
+          </div>
+          <div class="tip-box">
+            <strong>Light #1 &amp; #2 work, but #3 &amp; #4 stay dark?</strong>
+            Check the XLR cable from Light #2's <span class="mono">DMX OUT</span> to Light #3's <span class="mono">DMX IN</span>, and verify Light #3 displays <span class="mono">${ENGINE.formatMenuAddr(rig.fixtures[2].address)}</span>.
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:10px">
+          <button onclick="setCalStep(2)">← Back</button>
+          <button class="primary" onclick="setCalStep(4)">Next: RGB Polarity &amp; White Balance →</button>
+        </div>
+      </div>`;
+  } else if (step === 4) {
+    const c = ENGINE.runtime.cal;
+    const trimRows = rig.fixtures.map((f, idx) => `
+      <tr>
+        <td><strong>Light #${f.id}</strong> <span class="muted">(${ENGINE.formatMenuAddr(f.address)})</span></td>
+        <td><input type="range" min="30" max="100" value="${Math.round((f.dimTrim??1)*100)}" oninput="setTrim(${idx},'dimTrim',this.value)"></td>
+        <td><input type="range" min="40" max="100" value="${Math.round((f.rGain??1)*100)}" oninput="setTrim(${idx},'rGain',this.value)"></td>
+        <td><input type="range" min="40" max="100" value="${Math.round((f.gGain??1)*100)}" oninput="setTrim(${idx},'gGain',this.value)"></td>
+        <td><input type="range" min="40" max="100" value="${Math.round((f.bGain??1)*100)}" oninput="setTrim(${idx},'bGain',this.value)"></td>
+      </tr>`).join('');
+
+    body.innerHTML = `
+      <div class="card">
+        <h3>Step 4 · RGB Channel Polarity, Gamma &amp; White-Balance Trim</h3>
+        <p>Verify all 4 units show identical <strong>Red (CH2)</strong>, <strong>Green (CH3)</strong>, <strong>Blue (CH4)</strong>, and matched <strong>White</strong>, and set your room brightness ceiling &amp; LED gamma curve:</p>
+        <div class="controls-inline" style="margin:8px 0 10px 0">
+          <button class="${c.autoCycle?'active':''}" onclick="ENGINE.runtime.cal.autoCycle=!ENGINE.runtime.cal.autoCycle;renderCalStep()">${c.autoCycle?'⏸ Auto-Cycling RGBW':'▶ Auto-Cycle RGBW'}</button>
+          <button onclick="lockRgbPhase(0)">Pure RED (CH2)</button>
+          <button onclick="lockRgbPhase(1)">Pure GREEN (CH3)</button>
+          <button onclick="lockRgbPhase(2)">Pure BLUE (CH4)</button>
+          <button onclick="lockRgbPhase(3)">Full WHITE (R+G+B)</button>
+          <span class="muted" style="margin-left:8px">LED Gamma:</span>
+          <select onchange="ENGINE.rig.gamma=Number(this.value);persistRig()">
+            <option value="1" ${rig.gamma===1?'selected':''}>1.0 (Raw Linear)</option>
+            <option value="1.8" ${rig.gamma===1.8?'selected':''}>1.8 (Smooth PAR LED — Default)</option>
+            <option value="2.2" ${rig.gamma===2.2?'selected':''}>2.2 (Deep Contrast Fades)</option>
+          </select>
+        </div>
+        <table class="patch-table">
+          <thead><tr><th>Fixture</th><th>Master Trim</th><th>Red Trim</th><th>Green Trim</th><th>Blue Trim</th></tr></thead>
+          <tbody>${trimRows}</tbody>
+        </table>
+        <div style="display:flex;justify-content:space-between;margin-top:10px">
+          <button onclick="setCalStep(3)">← Back</button>
+          <button class="primary" onclick="setCalStep(5)">Next: LPC018 CH5 Strobe Guard Check →</button>
+        </div>
+      </div>`;
+  } else if (step === 5) {
+    const m = ENGINE.runtime.cal.strobeTestMode;
+    body.innerHTML = `
+      <div class="card">
+        <h3>Step 5 · BETOPPER LPC018 CH5 Strobe &amp; "Close LED" Dead-Zone Check</h3>
+        <p>Per the official LPC018 manual, <strong>CH5 values <span class="mono">001–009</span> trigger "Close LED" (total hardware blackout)</strong>, while <span class="mono">000</span> is steady-on and <span class="mono">010–255</span> strobes slow-to-fast. Our engine automatically skips <span class="mono">001–009</span> so slow strobe fades never accidentally kill your lights.</p>
+        <div class="controls-inline" style="margin:10px 0">
+          <button class="${m==='off'?'active':''}" onclick="setStrobeCal('off')">CH5 = 000 (Steady On)</button>
+          <button class="${m==='slow'?'active':''}" onclick="setStrobeCal('slow')">CH5 = 044 (Slow Strobe)</button>
+          <button class="${m==='med'?'active':''}" onclick="setStrobeCal('med')">CH5 = 137 (Medium Strobe)</button>
+          <button class="${m==='fast'?'active':''}" onclick="setStrobeCal('fast')">CH5 = 235 (Fast Drop Strobe)</button>
+          <button class="${m==='sw-beat'?'active':''}" onclick="setStrobeCal('sw-beat')">40Hz Software Frame Strobe</button>
+          <button class="${m==='close-guard'?'danger on':''}" onclick="setStrobeCal('close-guard')" title="Intentionally sends CH5=005 to verify your fixture matches the LPC018 Close-LED spec">Test CH5 = 005 ("Close LED" Blackout)</button>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12.5px">
+          <input type="checkbox" ${rig.allowHwStrobe ? 'checked' : ''} onchange="ENGINE.rig.allowHwStrobe=this.checked;persistRig()">
+          Allow automatic <span class="mono">CH5</span> hardware strobe bursts during Song Drops (<span class="mono">X.drop</span>)
+        </label>
+        <div style="display:flex;justify-content:space-between;margin-top:10px">
+          <button onclick="setCalStep(4)">← Back</button>
+          <button class="primary" onclick="setCalStep(6)">Next: 40 Hz Full-Chain Soak Test →</button>
+        </div>
+      </div>`;
+  } else {
+    body.innerHTML = `
+      <div class="card">
+        <h3>Step 6 · 40 Hz Full-Chain 28-Channel Wave Soak &amp; Ready for Live Music</h3>
+        <p>Driving a continuous 40 Hz phase-shifted rainbow sine wave across all 4 daisy-chained fixtures (<span class="mono">CH01–CH28</span>). Look for smooth, step-free dimming across all 4 cans with zero random white flashes on Light #4 (the end of the XLR chain).</p>
+        <div class="checklist">
+          <div class="tip-box">
+            <strong>All 4 lights smooth &amp; phase-shifted?</strong>
+            Your XLR daisy chain, addresses, and 250k-baud DMX timing are 100% locked. Click <strong>Save &amp; Launch Visualizer Shows</strong> below!
+          </div>
+          <div class="tip-box">
+            <strong>Long cable run (&gt;15 m) flickering on Light #4?</strong>
+            Plug a 120 Ω 3-pin DMX terminator resistor into Light #4's open <span class="mono">DMX OUT</span> jack to absorb RS-485 reflections.
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:12px">
+          <button onclick="setCalStep(5)">← Back</button>
+          <button class="primary" onclick="persistRig(true);setTab('show')">✓ Save Calibration &amp; Open Visualizer Audio Shows →</button>
+        </div>
+      </div>`;
+  }
+}
+
+function selectPatchPreset(key) {
+  ENGINE.applyPatchPreset(key);
+  persistRig(true);
+  renderCalStep();
+}
+function updateFixtureAddr(idx, val) {
+  ENGINE.rig.fixtures[idx].address = Math.max(1, Math.min(506, Number(val) || 1));
+  ENGINE.rig.patchPreset = 'custom';
+  persistRig();
+  renderCalStep();
+}
+function updateFixtureSlot(idx, val) {
+  ENGINE.rig.fixtures[idx].stageSlot = Math.max(0, Math.min(3, Number(val) || 0));
+  persistRig();
+}
+function soloPulseFixture(idx) {
+  ENGINE.runtime.soloFlash[idx] = true;
+  setTimeout(() => { ENGINE.runtime.soloFlash[idx] = false; }, 650);
+}
+function lockRollCall(idx) {
+  ENGINE.runtime.cal.autoCycle = false;
+  ENGINE.runtime.cal.rollIdx = idx;
+  renderCalStep();
+}
+function lockRgbPhase(p) {
+  ENGINE.runtime.cal.autoCycle = false;
+  ENGINE.runtime.cal.rgbPhase = p;
+  renderCalStep();
+}
+function setTrim(idx, field, pct) {
+  ENGINE.rig.fixtures[idx][field] = Math.max(0.2, Math.min(1.2, Number(pct) / 100));
+  persistRig();
+}
+function setStrobeCal(mode) {
+  ENGINE.runtime.cal.strobeTestMode = mode;
+  renderCalStep();
+}
+
+function stopProtocolProbe() {
+  if (STATE.probeTimer) { clearInterval(STATE.probeTimer); STATE.probeTimer = null; }
+  STATE.probing = false;
+}
+function toggleProtocolProbe() {
+  if (STATE.probing) {
+    stopProtocolProbe();
+    renderCalStep();
+    return;
+  }
+  const order = ['opendmx', 'enttec-pro', 'opendmx-rts-high'];
+  STATE.probing = true;
+  STATE.probeIdx = 0;
+  setProtocol(order[0]);
+  STATE.probeTimer = setInterval(() => {
+    STATE.probeIdx = (STATE.probeIdx + 1) % order.length;
+    setProtocol(order[STATE.probeIdx]);
+  }, 2200);
+  renderCalStep();
+}
+
+async function setProtocol(proto) {
+  document.getElementById('protoSelect').value = proto;
+  if (window.dmxBridge) {
+    const st = await window.dmxBridge.configure({ protocol: proto });
+    if (st) updateUsbStatusUI(st);
+  }
+  if (ENGINE.runtime.activeTab === 'cal' && ENGINE.runtime.cal.step === 2) renderCalStep();
+}
+
+function renderShowGrid() {
+  const wrap = document.getElementById('showGrid');
+  wrap.innerHTML = '';
+  ENGINE.SHOW_MODES.forEach(m => {
+    const card = document.createElement('div');
+    card.className = 'show-card' + (ENGINE.runtime.showId === m.id ? ' active' : '');
+    card.innerHTML = `<div class="stitle">${m.name}</div><div class="sdesc">${m.desc}</div>`;
+    card.onclick = () => {
+      ENGINE.runtime.showId = m.id;
+      document.getElementById('manualDeskCard').style.display = (m.id === 'manual-desk') ? 'block' : 'none';
+      renderShowGrid();
+    };
+    wrap.appendChild(card);
+  });
+  document.getElementById('manualDeskCard').style.display = (ENGINE.runtime.showId === 'manual-desk') ? 'block' : 'none';
+}
+
+const MANUAL_CH_LABELS = [
+  'CH1 · Master Dimmer',
+  'CH2 · Red (0–255)',
+  'CH3 · Green (0–255)',
+  'CH4 · Blue (0–255)',
+  'CH5 · Strobe (0 / 10–255)',
+  'CH6 · Hardware Macro',
+  'CH7 · Macro Speed',
+];
+
+function buildManualFaders() {
+  const wrap = document.getElementById('manualFaders');
+  wrap.innerHTML = '';
+  MANUAL_CH_LABELS.forEach((lbl, chIdx) => {
+    const val = ENGINE.runtime.manual.ch[0][chIdx];
+    const row = document.createElement('div');
+    row.className = 'fader-row';
+    row.innerHTML = `
+      <span>${lbl}</span>
+      <input type="range" min="0" max="255" value="${val}" data-ch="${chIdx}">
+      <span class="mono" id="mfVal${chIdx}">${String(val).padStart(3, '0')}</span>`;
+    row.querySelector('input').addEventListener('input', e => {
+      let v = Number(e.target.value);
+      // Guard against accidental CH5 1..9 Close-LED deadzone when dragging fader
+      if (chIdx === 4 && v >= 1 && v <= 9) v = v >= 5 ? 10 : 0;
+      document.getElementById('mfVal' + chIdx).textContent = String(v).padStart(3, '0');
+      const tgt = Number(document.getElementById('manualTarget').value);
+      if (tgt === 0) {
+        for (let i = 0; i < 4; i++) ENGINE.runtime.manual.ch[i][chIdx] = v;
+      } else {
+        ENGINE.runtime.manual.ch[tgt - 1][chIdx] = v;
+      }
+    });
+    wrap.appendChild(row);
+  });
+}
+function resetManualDesk() {
+  for (let i = 0; i < 4; i++) ENGINE.runtime.manual.ch[i] = [255, 0, 200, 255, 0, 0, 0];
+  buildManualFaders();
+}
+
+/* =========================================================================
+   4. 54-LED BETOPPER LPC018 x4 STAGE RIG CANVAS & 28-CH BYTE INSPECTOR
+   ========================================================================= */
+const stageCanvas = document.getElementById('stageCanvas');
+const sctx = stageCanvas.getContext('2d');
+
+// Precompute 54-LED concentric layout matching BETOPPER LPC018 54x1W PAR lens
+const LED_COORDS = (() => {
+  const pts = [];
+  const rings = [[6, 0.20], [12, 0.42], [18, 0.65], [18, 0.86]];
+  rings.forEach(([count, rad], rIdx) => {
+    for (let k = 0; k < count; k++) {
+      const a = (k / count) * Math.PI * 2 + rIdx * 0.22;
+      pts.push([Math.cos(a) * rad, Math.sin(a) * rad, k % 3]); // 0=R,1=G,2=B die tint hint
+    }
+  });
+  return pts;
+})();
+
+function drawStageRig() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = stageCanvas.clientWidth, h = stageCanvas.clientHeight;
+  if (stageCanvas.width !== Math.round(w * dpr) || stageCanvas.height !== Math.round(h * dpr)) {
+    stageCanvas.width = Math.round(w * dpr);
+    stageCanvas.height = Math.round(h * dpr);
+  }
+  sctx.save();
+  sctx.scale(dpr, dpr);
+  sctx.clearRect(0, 0, w, h);
+
+  // Order fixtures by stageSlot for display positions, while drawing actual XLR daisy-chain wire #1->#2->#3->#4
+  const slotCenters = [0, 1, 2, 3].map(s => ({
+    x: w * (0.15 + s * 0.233),
+    y: h * 0.47,
+  }));
+  const fixPos = ENGINE.rig.fixtures.map((f, i) => {
+    const sc = slotCenters[Math.max(0, Math.min(3, f.stageSlot ?? i))];
+    return { x: sc.x, y: sc.y };
+  });
+
+  // 1) Volumetric floor beam cones behind cans
+  for (let i = 0; i < 4; i++) {
+    const [r, g, b] = ENGINE.fixtureOut[i].previewRgb;
+    const lum = Math.max(r, g, b) / 255;
+    if (lum > 0.01) {
+      const { x, y } = fixPos[i];
+      const grad = sctx.createRadialGradient(x, y + 6, 10, x, y + 105, 165);
+      grad.addColorStop(0, `rgba(${r},${g},${b},${(0.46 * lum).toFixed(3)})`);
+      grad.addColorStop(0.55, `rgba(${r},${g},${b},${(0.14 * lum).toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      sctx.fillStyle = grad;
+      sctx.beginPath();
+      sctx.moveTo(x - 42, y + 10);
+      sctx.lineTo(x + 42, y + 10);
+      sctx.lineTo(x + 150, h + 10);
+      sctx.lineTo(x - 150, h + 10);
+      sctx.closePath();
+      sctx.fill();
+    }
+  }
+
+  // 2) XLR 3-Pin Daisy-Chain Wire: USB Adapter -> #1 -> #2 -> #3 -> #4
+  const usbX = 34, usbY = h * 0.76;
+  sctx.fillStyle = '#151d2c';
+  sctx.strokeStyle = STATE.dmxStatus.connected ? '#2ee88a' : '#ffb838';
+  sctx.lineWidth = 1.6;
+  sctx.beginPath();
+  sctx.roundRect(12, usbY - 16, 54, 32, 6);
+  sctx.fill(); sctx.stroke();
+  sctx.fillStyle = '#dce6f7';
+  sctx.font = '600 10px -apple-system, sans-serif';
+  sctx.textAlign = 'center';
+  sctx.fillText('USB-DMX', 39, usbY - 2);
+  sctx.fillStyle = STATE.dmxStatus.connected ? '#2ee88a' : '#ffb838';
+  sctx.font = '9.5px ui-monospace, Menlo, monospace';
+  sctx.fillText(STATE.dmxStatus.connected ? 'LIVE' : 'SIM', 39, usbY + 10);
+
+  sctx.strokeStyle = STATE.dmxStatus.connected ? 'rgba(46,232,138,0.62)' : 'rgba(43,228,255,0.42)';
+  sctx.lineWidth = 2.2;
+  sctx.setLineDash([5, 4]);
+  sctx.beginPath();
+  sctx.moveTo(66, usbY);
+  for (let i = 0; i < 4; i++) {
+    sctx.lineTo(fixPos[i].x, fixPos[i].y + 58);
+  }
+  sctx.stroke();
+  sctx.setLineDash([]);
+
+  // 3) Draw each BETOPPER LPC018 Slim PAR Can + 54x1W LED honeycomb + Rear 4-Digit Menu Badge
+  const canR = Math.min(52, Math.max(38, w * 0.041));
+  for (let i = 0; i < 4; i++) {
+    const fCfg = ENGINE.rig.fixtures[i];
+    const out = ENGINE.fixtureOut[i];
+    const [r, g, b] = out.previewRgb;
+    const { x, y } = fixPos[i];
+
+    // Dual mounting bracket yoke
+    sctx.strokeStyle = '#273042';
+    sctx.lineWidth = 4;
+    sctx.beginPath();
+    sctx.arc(x, y, canR + 8, Math.PI * 0.85, Math.PI * 0.15, false);
+    sctx.stroke();
+
+    // Outer slim die-cast housing
+    sctx.fillStyle = '#0e131d';
+    sctx.strokeStyle = (r + g + b > 30) ? `rgb(${Math.min(255, r + 40)},${Math.min(255, g + 40)},${Math.min(255, b + 40)})` : '#2a354b';
+    sctx.lineWidth = 2.2;
+    sctx.beginPath();
+    sctx.arc(x, y, canR, 0, Math.PI * 2);
+    sctx.fill();
+    sctx.stroke();
+
+    // Inner optical glow
+    if (r + g + b > 6) {
+      const ig = sctx.createRadialGradient(x, y, 2, x, y, canR * 0.95);
+      ig.addColorStop(0, `rgba(${r},${g},${b},0.55)`);
+      ig.addColorStop(1, 'rgba(0,0,0,0)');
+      sctx.fillStyle = ig;
+      sctx.beginPath(); sctx.arc(x, y, canR * 0.94, 0, Math.PI * 2); sctx.fill();
+    }
+
+    // 54 individual 1W LED lenses
+    const ledR = Math.max(2.1, canR * 0.062);
+    for (let k = 0; k < LED_COORDS.length; k++) {
+      const [lx, ly] = LED_COORDS[k];
+      const px = x + lx * (canR * 0.84);
+      const py = y + ly * (canR * 0.84);
+      sctx.fillStyle = (r + g + b > 4) ? `rgb(${r},${g},${b})` : '#1a2130';
+      sctx.beginPath();
+      sctx.arc(px, py, ledR, 0, Math.PI * 2);
+      sctx.fill();
+    }
+
+    // Fixture title & Rear 4-Digit Red 7-Segment Address Display
+    sctx.fillStyle = '#e7ecf5';
+    sctx.font = '700 12px -apple-system, sans-serif';
+    sctx.textAlign = 'center';
+    sctx.fillText(`LIGHT #${fCfg.id}`, x, y - canR - 15);
+
+    const addrStr = `${ENGINE.formatMenuAddr(fCfg.address)} · ${ENGINE.rig.chMode}CH`;
+    const bw = 86, bh = 20, bx = x - bw / 2, by = y + canR + 12;
+    sctx.fillStyle = '#190608';
+    sctx.strokeStyle = '#631920';
+    sctx.lineWidth = 1.2;
+    sctx.beginPath(); sctx.roundRect(bx, by, bw, bh, 4); sctx.fill(); sctx.stroke();
+    sctx.fillStyle = '#ff4242';
+    sctx.font = '700 11px ui-monospace, Menlo, monospace';
+    sctx.fillText(addrStr, x, by + 13.5);
+
+    // DMX IN / OUT tag
+    sctx.fillStyle = '#7f8ca6';
+    sctx.font = '10px ui-monospace, Menlo, monospace';
+    const chEnd = fCfg.address + (ENGINE.rig.chMode === 3 ? 2 : 6);
+    sctx.fillText(`CH ${fCfg.address}–${chEnd}`, x, by + 33);
+  }
+
+  sctx.restore();
+}
+
+// Click & hold on stage canvas PAR can to solo-flash that light
+stageCanvas.addEventListener('pointerdown', e => {
+  const rect = stageCanvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  const w = rect.width, h = rect.height;
+  ENGINE.rig.fixtures.forEach((f, idx) => {
+    const slot = Math.max(0, Math.min(3, f.stageSlot ?? idx));
+    const cx = w * (0.15 + slot * 0.233), cy = h * 0.47;
+    if (Math.hypot(mx - cx, my - cy) < 62) {
+      ENGINE.runtime.soloFlash[idx] = true;
+    }
+  });
+});
+window.addEventListener('pointerup', () => {
+  for (let i = 0; i < 4; i++) ENGINE.runtime.soloFlash[i] = false;
+});
+
+function buildDmxInspectorSkeleton() {
+  const wrap = document.getElementById('dmxInspector');
+  wrap.innerHTML = '';
+  const fn7 = ['DIM', 'RED', 'GRN', 'BLU', 'STRB', 'MAC', 'SPD'];
+  const fn3 = ['RED', 'GRN', 'BLU'];
+  for (let i = 0; i < 4; i++) {
+    const f = ENGINE.rig.fixtures[i];
+    const head = document.createElement('div');
+    head.style.cssText = 'font-size:11px;color:#9aa7bf;margin:6px 0 3px 0;display:flex;justify-content:space-between';
+    head.innerHTML = `<span><strong>Light #${f.id}</strong></span><span class="mono" id="insAddr${i}">${ENGINE.formatMenuAddr(f.address)}</span>`;
+    wrap.appendChild(head);
+
+    const grid = document.createElement('div');
+    grid.className = 'dmx-grid';
+    const count = ENGINE.rig.chMode === 3 ? 3 : 7;
+    grid.style.gridTemplateColumns = `repeat(${count}, 1fr)`;
+    for (let c = 0; c < count; c++) {
+      const cell = document.createElement('div');
+      cell.className = 'dmx-cell';
+      const fn = count === 3 ? fn3[c] : fn7[c];
+      cell.innerHTML = `
+        <div class="ch-num" id="insChNum_${i}_${c}">CH${f.address + c}</div>
+        <div class="ch-bar"><div class="ch-bar-fill" id="insBar_${i}_${c}" style="height:0%"></div></div>
+        <div class="ch-val" id="insVal_${i}_${c}">000</div>
+        <div class="ch-fn">${fn}</div>`;
+      grid.appendChild(cell);
+    }
+    wrap.appendChild(grid);
+  }
+}
+
+let lastInspectorChMode = ENGINE.rig.chMode;
+function updateDmxInspectorUI() {
+  if (ENGINE.rig.chMode !== lastInspectorChMode) {
+    lastInspectorChMode = ENGINE.rig.chMode;
+    buildDmxInspectorSkeleton();
+  }
+  const count = ENGINE.rig.chMode === 3 ? 3 : 7;
+  const barColors7 = ['#e2e8f5', '#ff4757', '#2ed573', '#3793ff', '#ffa502', '#c56cf0', '#70a1ff'];
+  const barColors3 = ['#ff4757', '#2ed573', '#3793ff'];
+
+  for (let i = 0; i < 4; i++) {
+    const f = ENGINE.rig.fixtures[i];
+    const bytes = ENGINE.fixtureOut[i].dmxBytes;
+    const addrEl = document.getElementById('insAddr' + i);
+    if (addrEl) addrEl.textContent = `${ENGINE.formatMenuAddr(f.address)} (${count}CH)`;
+    for (let c = 0; c < count; c++) {
+      const v = bytes[c] || 0;
+      const numEl = document.getElementById(`insChNum_${i}_${c}`);
+      const barEl = document.getElementById(`insBar_${i}_${c}`);
+      const valEl = document.getElementById(`insVal_${i}_${c}`);
+      if (numEl) numEl.textContent = 'C' + String(f.address + c).padStart(2, '0');
+      if (barEl) {
+        barEl.style.height = ((v / 255) * 100).toFixed(0) + '%';
+        barEl.style.background = count === 3 ? barColors3[c] : barColors7[c];
+      }
+      if (valEl) valEl.textContent = String(v).padStart(3, '0');
+    }
+  }
+
+  // Chain summary & collision warning check
+  const addrs = ENGINE.rig.fixtures.map(f => ENGINE.formatMenuAddr(f.address)).join(' ➔ ');
+  document.getElementById('chainSummaryText').textContent =
+    `XLR Chain: USB-DMX ➔ ${addrs} (${ENGINE.rig.chMode}CH · ${ENGINE.rig.chMode * 4} ch total)`;
+
+  const warnings = ENGINE.detectAddressConflicts();
+  const wb = document.getElementById('warnBanner');
+  if (warnings.length) {
+    wb.style.display = 'block';
+    wb.textContent = '⚠ ' + warnings[0];
+  } else {
+    wb.style.display = 'none';
+  }
+}
+
+function drawBeatTrace() {
+  const cv = document.getElementById('traceCanvas');
+  const tctx = cv.getContext('2d');
+  const w = cv.width, h = cv.height;
+  tctx.fillStyle = '#07090e';
+  tctx.fillRect(0, 0, w, h);
+
+  const tr = BEAT.trace;
+  if (!tr.length) return;
+  // Threshold line
+  tctx.strokeStyle = '#475573';
+  tctx.lineWidth = 1;
+  tctx.beginPath();
+  for (let i = 0; i < tr.length; i++) {
+    const x = (i / 220) * w;
+    const y = h - clamp01(tr[i][1] * 0.85) * (h - 6) - 3;
+    i ? tctx.lineTo(x, y) : tctx.moveTo(x, y);
+  }
+  tctx.stroke();
+
+  // Onset score line
+  tctx.strokeStyle = '#2be4ff';
+  tctx.lineWidth = 1.4;
+  tctx.beginPath();
+  for (let i = 0; i < tr.length; i++) {
+    const x = (i / 220) * w;
+    const y = h - clamp01(tr[i][0] * 0.85) * (h - 6) - 3;
+    i ? tctx.lineTo(x, y) : tctx.moveTo(x, y);
+  }
+  tctx.stroke();
+
+  // Beat ticks
+  for (let i = 0; i < tr.length; i++) {
+    if (tr[i][3]) {
+      const x = (i / 220) * w;
+      tctx.strokeStyle = '#ff4455';
+      tctx.beginPath(); tctx.moveTo(x, 0); tctx.lineTo(x, h); tctx.stroke();
+    }
+  }
+}
+
+/* =========================================================================
+   5. USB-DMX BRIDGE WIRING, CONTROLS & 60 FPS / 40 HZ MAIN LOOP
+   ========================================================================= */
+function updateUsbStatusUI(st) {
+  STATE.dmxStatus = st;
+  const badge = document.getElementById('usbBadge');
+  const txt = document.getElementById('usbBadgeText');
+  const portSel = document.getElementById('portSelect');
+  const protoSel = document.getElementById('protoSelect');
+
+  if (protoSel.value !== st.protocol) protoSel.value = st.protocol;
+
+  // Sync port dropdown options
+  const prevVal = st.selectedPort || 'auto';
+  portSel.innerHTML = `<option value="auto">USB Port: Auto-Detect (${st.ports?.length || 0} found)</option>`;
+  (st.ports || []).forEach(p => {
+    const o = document.createElement('option');
+    o.value = p.path; o.textContent = p.label;
+    portSel.appendChild(o);
+  });
+  if ([...portSel.options].some(o => o.value === prevVal)) portSel.value = prevVal;
+
+  if (st.protocol === 'artnet') {
+    badge.className = 'badge live';
+    txt.textContent = `Art-Net UDP · ${st.artnetHost}:${st.artnetPort} (Univ ${st.artnetUniverse})`;
+  } else if (st.connected && st.activePort) {
+    badge.className = 'badge live';
+    txt.textContent = `LIVE USB-DMX · ${st.activePort.replace('/dev/', '')} (${st.protocol})`;
+  } else if (st.lastError) {
+    badge.className = 'badge err';
+    txt.textContent = `DMX Error: ${st.lastError.slice(0, 46)}`;
+  } else {
+    badge.className = 'badge sim';
+    txt.textContent = st.protocol === 'virtual'
+      ? 'Virtual Simulator Mode'
+      : 'Pre-Flight Simulator (Plug in USB-DMX anytime)';
+  }
+}
+
+if (window.dmxBridge) {
+  window.dmxBridge.getStatus().then(st => { if (st) updateUsbStatusUI(st); });
+  window.dmxBridge.onStatus(st => {
+    updateUsbStatusUI(st);
+    if (ENGINE.runtime.activeTab === 'cal' && ENGINE.runtime.cal.step === 2) renderCalStep();
+  });
+}
+
+document.getElementById('btnRescan').onclick = async () => {
+  if (window.dmxBridge) {
+    const st = await window.dmxBridge.scanPorts();
+    if (st) updateUsbStatusUI(st);
+    if (ENGINE.runtime.activeTab === 'cal' && ENGINE.runtime.cal.step === 2) renderCalStep();
+  }
+};
+document.getElementById('portSelect').onchange = async e => {
+  if (window.dmxBridge) {
+    const st = await window.dmxBridge.configure({ selectedPort: e.target.value });
+    if (st) updateUsbStatusUI(st);
+  }
+};
+document.getElementById('protoSelect').onchange = e => {
+  stopProtocolProbe();
+  setProtocol(e.target.value);
+};
+
+document.getElementById('btnAudioScan').onclick = () => scanAudioDevices(true);
+document.getElementById('audioDev').onchange = e => startLiveAudio(e.target.value);
+document.getElementById('btnDemo').onclick = () => {
+  if (AUDIO.demoTimer) stopAudio();
+  else startDemo(128);
+};
+
+const ceilingSlider = document.getElementById('ceilingSlider');
+ceilingSlider.value = Math.round((ENGINE.rig.masterCeiling ?? 0.85) * 100);
+document.getElementById('ceilingVal').textContent = ceilingSlider.value + '%';
+ceilingSlider.oninput = e => {
+  ENGINE.rig.masterCeiling = Number(e.target.value) / 100;
+  document.getElementById('ceilingVal').textContent = e.target.value + '%';
+  persistRig();
+};
+
+document.getElementById('sensSlider').oninput = e => {
+  F.sens = Number(e.target.value) / 100;
+  document.getElementById('sensVal').textContent = F.sens.toFixed(2);
+  if (AUDIO.beatNode) AUDIO.beatNode.port.postMessage({ sens: F.sens });
+};
+
+// Performance buttons + keyboard bindings
+const btnBlinder = document.getElementById('btnBlinder');
+const btnStrobe = document.getElementById('btnStrobe');
+const btnBlackout = document.getElementById('btnBlackout');
+
+function setBlinder(on) { ENGINE.runtime.blinderHeld = on; btnBlinder.classList.toggle('held', on); }
+function setStrobe(on) { ENGINE.runtime.strobeHeld = on; btnStrobe.classList.toggle('held', on); }
+function toggleBlackout() {
+  ENGINE.runtime.blackout = !ENGINE.runtime.blackout;
+  btnBlackout.classList.toggle('on', ENGINE.runtime.blackout);
+}
+
+btnBlinder.onpointerdown = () => setBlinder(true);
+btnBlinder.onpointerup = btnBlinder.onpointerleave = () => setBlinder(false);
+btnStrobe.onpointerdown = () => setStrobe(true);
+btnStrobe.onpointerup = btnStrobe.onpointerleave = () => setStrobe(false);
+btnBlackout.onclick = toggleBlackout;
+
+window.addEventListener('keydown', e => {
+  if (/INPUT|SELECT|TEXTAREA/.test(e.target?.tagName)) return;
+  if (e.code === 'Space') { e.preventDefault(); setBlinder(true); }
+  else if (e.key === 's' || e.key === 'S') setStrobe(true);
+  else if (e.key === 'b' || e.key === 'B') { if (!e.repeat) toggleBlackout(); }
+  else if (e.key >= '1' && e.key <= '4') ENGINE.runtime.soloFlash[Number(e.key) - 1] = true;
+  else if (e.key === '[' && !e.repeat) {
+    if (ENGINE.runtime.activeTab === 'cal') setCalStep(ENGINE.runtime.cal.step - 1);
+    else {
+      const idx = ENGINE.SHOW_MODES.findIndex(m => m.id === ENGINE.runtime.showId);
+      ENGINE.runtime.showId = ENGINE.SHOW_MODES[(idx - 1 + ENGINE.SHOW_MODES.length) % ENGINE.SHOW_MODES.length].id;
+      renderShowGrid();
+    }
+  } else if (e.key === ']' && !e.repeat) {
+    if (ENGINE.runtime.activeTab === 'cal') setCalStep(ENGINE.runtime.cal.step + 1);
+    else {
+      const idx = ENGINE.SHOW_MODES.findIndex(m => m.id === ENGINE.runtime.showId);
+      ENGINE.runtime.showId = ENGINE.SHOW_MODES[(idx + 1) % ENGINE.SHOW_MODES.length].id;
+      renderShowGrid();
+    }
+  }
+});
+window.addEventListener('keyup', e => {
+  if (e.code === 'Space') setBlinder(false);
+  else if (e.key === 's' || e.key === 'S') setStrobe(false);
+  else if (e.key >= '1' && e.key <= '4') ENGINE.runtime.soloFlash[Number(e.key) - 1] = false;
+});
+
+// Render initial UI
+buildDmxInspectorSkeleton();
+buildManualFaders();
+renderCalStep();
+renderShowGrid();
+
+let lastT = performance.now() / 1000;
+let lastDmxSend = 0;
+let localTxFrames = 0;
+
+function tick() {
+  const now = performance.now() / 1000;
+  const dt = Math.min(0.05, Math.max(0.001, now - lastT));
+  lastT = now;
+
+  analyseAudio(dt, now);
+  const universe = ENGINE.step({ F, X }, dt, now);
+
+  // Pace IPC DMX universe frames at 40 Hz (25 ms)
+  if (now - lastDmxSend >= 0.024) {
+    lastDmxSend = now;
+    localTxFrames++;
+    if (window.dmxBridge) window.dmxBridge.sendFrame(universe);
+  }
+
+  drawStageRig();
+  drawBeatTrace();
+  updateDmxInspectorUI();
+
+  // Audio sidebar meters
+  document.getElementById('mBass').style.width = (F.bass * 100).toFixed(0) + '%';
+  document.getElementById('mMid').style.width = (F.mid * 100).toFixed(0) + '%';
+  document.getElementById('mVoc').style.width = (X.voiceEnv * 100).toFixed(0) + '%';
+  document.getElementById('mHigh').style.width = (F.high * 100).toFixed(0) + '%';
+  document.getElementById('mBuild').style.width = (X.build * 100).toFixed(0) + '%';
+  document.getElementById('vBass').textContent = F.bass.toFixed(2);
+  document.getElementById('vMid').textContent = F.mid.toFixed(2);
+  document.getElementById('vVoc').textContent = X.voiceEnv.toFixed(2);
+  document.getElementById('vHigh').textContent = F.high.toFixed(2);
+  document.getElementById('vBuild').textContent = X.build.toFixed(2);
+
+  document.getElementById('bpmReadout').textContent = CLK.bpm
+    ? `${CLK.bpm.toFixed(1)} BPM ${F.synced ? '● LOCK' : '○ HOLD'}`
+    : (AUDIO.analyser ? 'Detecting…' : '— BPM');
+
+  const secEl = document.getElementById('sectionState');
+  if (now - X.lastDrop < 1.2) {
+    secEl.textContent = '⚡ DROP IMPACT!';
+    secEl.style.color = '#ff4455';
+  } else if (X.breakdown) {
+    secEl.textContent = X.build > 0.2 ? `↗ RISER BUILD (${Math.round(X.build * 100)}%)` : '🌙 BREAKDOWN';
+    secEl.style.color = '#d966ff';
+  } else if (AUDIO.analyser) {
+    secEl.textContent = F.beat ? '● BEAT GROOVE' : '○ GROOVE ACTIVE';
+    secEl.style.color = '#2ee88a';
+  }
+
+  document.getElementById('txCounter').textContent = STATE.dmxStatus.connected
+    ? `40 Hz HW · ${localTxFrames} frames`
+    : `40 Hz SIM · ${localTxFrames} frames`;
+
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

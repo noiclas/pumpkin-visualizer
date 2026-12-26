@@ -1,0 +1,10 @@
+{
+  "name": "betopper-lpc018-dmx-studio",
+  "version": "1.0.0",
+  "description": "Standalone 4x BETOPPER LPC018 USB-DMX512 Calibration & Live-Audio Visualizer Lighting Studio",
+  "main": "main.js",
+  "scripts": {
+    "start": "../node_modules/.bin/electron .",
+    "selftest": "DMX_SELFTEST=1 ../node_modules/.bin/electron ."
+  }
+}
